@@ -1,111 +1,101 @@
 # hypr-layout
 
-Monitor layout for the Omarchy shell. Drag monitors into place, set mode, scale,
-rotation, VRR and mirroring per display, then apply. The change reverts after
-15 seconds unless you keep it. A kept layout can come back on its own the next
-time the same monitors are connected.
+A drop-in replacement for Omarchy's Display panel. Everything the built-in
+panel does, plus:
 
-<p align="center"><img src="docs/panel.png" width="480" alt="hypr-layout panel"></p>
+- **Keep or revert.** A resolution, refresh rate, rotation, layout, VRR, preset
+  or profile change asks to be kept and goes back after 15 seconds if you don't
+  answer. A black screen fixes itself.
+- **VRR** per display: off, on, or fullscreen only.
+- **Presets** for the shown display: Extend, Stack, Mirror (any display, not
+  only the laptop's), Only this (turns the others off).
+- **Profiles.** Save a layout and apply it in one click.
+- **Auto-switch.** A kept layout is remembered for that exact set of monitors
+  and applied when they're connected again. Dock at the desk and the laptop
+  screen goes off; undock and it comes back. Monitors are matched by make, model
+  and serial, so docks renaming ports don't matter.
+- **Identify.** Each display's number on its screen.
+
+<p align="center">
+  <img src="docs/panel.png" width="300" alt="hypr-layout panel">
+  &nbsp;&nbsp;
+  <img src="docs/confirm.png" width="300" alt="Keep or revert">
+</p>
 
 ## Install
 
 ```sh
 omarchy plugin add https://github.com/nsumbadze/omarchy-hypr-layout.git --enable
-omarchy bar put io.github.nsumbadze.hypr-layout --section right
 ```
 
-Remove:
+It takes the built-in Display panel's place in the bar and its keybindings.
+Remove it and the built-in comes back:
 
 ```sh
 omarchy plugin remove io.github.nsumbadze.hypr-layout
 ```
 
-Needs Omarchy 4 (Quattro) with Hyprland 0.55 or newer. No other dependencies.
+Needs Omarchy 4 (Quattro). No other dependencies.
 
 ## Use
 
-Click the monitor icon in the bar. Right-click shows each monitor's number on its
-screen.
+Click the display icon in the bar. Everything works like the built-in panel:
+j/k between rows, h/l along a row, Enter to pick, r to rotate, ctrl+h/j/k/l to
+move the shown display in the layout. Added:
 
-<img src="docs/identify.png" width="110" align="right" alt="Identify">
-
-- Drag a monitor anywhere. It snaps to the nearest free edge of another one and
-  lines up with it.
-- Presets: Side by side, Stacked, Mirror, Laptop only, External only.
-- Per monitor: on/off, resolution, refresh rate, scale (only values that divide
-  the mode evenly), rotation, VRR, mirror source.
-- Changed settings get a dot. Nothing changes until Apply.
-- Overlaps, gaps and an all-off layout are caught before applying.
-- **Config** shows the layout as `monitors.lua` and `monitors.conf` lines for
-  dotfiles.
-
-| Key | |
+| | |
 | --- | --- |
-| Arrows / hjkl | move the selected monitor |
-| Tab, 1–9 | select a monitor |
-| Space | turn it on or off |
-| Enter | apply, or keep after applying |
-| Esc | close, or revert after applying |
-| I | identify |
-| R | reset |
+| Enter / Esc on the Keep row | keep / revert |
+| i | identify |
+| Right-click a profile | delete it |
 
-## Profiles
-
-Save the current draft under a name and load it later. With **Auto-switch** on,
-keeping a layout also saves it as the profile for that exact set of monitors.
-When those monitors are plugged in again, it is applied without asking. Monitors
-are matched by make, model and serial, so a dock renaming ports doesn't matter.
-
-Profiles live in `~/.config/hypr-layout/profiles.json`. Profiles saved by the old
-hypr-layout TUI (`~/.config/hypr-layout/profiles/*.conf`) show up in the list
-marked `TUI`.
-
-## Keybindings
-
-All commands go through `omarchy-shell hypr-layout <command>`:
+Commands, for keybindings (`omarchy-shell omarchy.monitor <command>`):
 
 | Command | |
 | --- | --- |
-| `toggle`, `open`, `close` | the panel |
-| `identify` | numbers on screens |
-| `preset <extend\|stack\|mirror\|laptop\|external>` | apply a preset |
+| `preset <extend\|stack\|mirror\|only>` | apply a preset to the focused display |
 | `profile <name>` | apply a saved profile |
+| `vrr <0\|1\|2>` | VRR on the focused display |
 | `keep`, `revert` | answer the countdown |
-
-`preset` and `profile` still ask to keep. Example for `~/.config/hypr/bindings.lua`:
+| `identify` | numbers on screens |
 
 ```lua
-o.bind("SUPER + CTRL + D", "Displays", { ipc = "hypr-layout.toggle" })
-o.bind("SUPER + P", "Mirror displays", "omarchy-shell hypr-layout preset mirror")
+o.bind("SUPER + P", "Mirror displays", "omarchy-shell omarchy.monitor preset mirror")
 ```
 
-## How it applies
+Settings (`omarchy bar set io.github.nsumbadze.hypr-layout <key> <value>`):
+`autoSwitch` (true), `confirmSeconds` (15).
 
-All monitors change in one `hyprctl eval` of `hl.monitor()` calls, so Hyprland
-never passes through a half-moved layout. Monitors coming on go first and
-monitors going off go last. Names, modes and positions are checked against strict
-patterns before they reach Lua.
+## Profiles
 
-On Keep, each monitor's mode, position, scale and rotation are saved with
-Omarchy's `omarchy-hyprland-monitor-persist`, so Omarchy's own display panel and
-the next login agree. Off, VRR and mirror aren't covered by that, so they come
-back through the auto profile. `monitors.lua` is never written.
+Stored in `~/.config/hypr-layout/profiles.json`. Profiles from the old
+hypr-layout TUI (`~/.config/hypr-layout/profiles/*.conf`) show up next to them.
+
+## How it works
+
+Resolution, refresh, scale, rotation and layout go through Omarchy's own
+commands, as in the built-in panel. VRR, presets and profiles are one
+`hyprctl eval` of `hl.monitor()` calls, with names, modes and positions checked
+before they reach Lua. Before a risky change the panel keeps a snapshot of every
+monitor; Revert applies it in one step and saves it back to Omarchy's monitor
+settings.
 
 ## Development
 
 ```sh
-node --test test/     # layout logic: presets, snapping, Lua output, profiles
+node --test test/     # presets, snapping, Lua output, profiles
 omarchy plugin validate .
 ```
 
-`lib/Layout.js` holds all the logic and has no QML in it. The QML in
-`components/` only draws and calls it.
+`Panel.qml` and `lib/Model.js` start from Omarchy's Display panel. hypr-layout's
+parts are `lib/Layout.js`, `components/`, `Service.qml` and the sections marked
+in `Panel.qml`.
 
 ## History
 
-This is version 2 of [hypr-layout](https://github.com/nsumbadze/hypr-layout), my
-terminal app for the same job, rebuilt as a shell plugin. The layout logic is
-ported from its Go code.
+hypr-layout started as a terminal app,
+[nsumbadze/hypr-layout](https://github.com/nsumbadze/hypr-layout). Presets,
+profiles, VRR, mirroring and safe apply come from it.
 
 | | Date |
 | --- | --- |
@@ -115,4 +105,5 @@ ported from its Go code.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Contains code from [Omarchy](https://github.com/basecamp/omarchy)'s
+Display panel, MIT, Copyright (c) David Heinemeier Hansson.

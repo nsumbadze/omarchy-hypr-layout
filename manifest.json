@@ -5,35 +5,44 @@
   "version": "2.0.0",
   "author": "nsumbadze",
   "license": "MIT",
-  "description": "Drag-and-drop monitor layout with per-display mode, scale, rotation, VRR and mirroring, a revert timer, and profiles that switch on dock and undock.",
+  "description": "Drop-in replacement for Omarchy's Display panel that adds VRR, presets, mirroring any display, a keep-or-revert timer, and profiles that switch on dock and undock.",
   "kinds": [
     "bar-widget",
     "service"
   ],
   "entryPoints": {
-    "barWidget": "BarWidget.qml",
+    "barWidget": "Panel.qml",
     "service": "Service.qml"
   },
   "barWidget": {
     "displayName": "hypr-layout",
-    "description": "Monitor layout, modes and profiles.",
+    "description": "Display panel with presets, profiles and a revert timer.",
     "category": "System",
     "allowMultiple": false,
-    "defaultSection": "right",
     "defaults": {
+      "autoSwitch": true,
       "confirmSeconds": 15
     },
     "schema": [
       {
+        "key": "autoSwitch",
+        "type": "boolean",
+        "label": "Auto-switch",
+        "defaultValue": true,
+        "description": "Save kept layouts for the connected monitors and apply them when those monitors come back."
+      },
+      {
         "key": "confirmSeconds",
         "type": "integer",
-        "label": "Seconds to keep or revert",
+        "label": "Revert after (seconds)",
         "min": 5,
         "max": 60,
         "step": 1,
-        "defaultValue": 15,
-        "description": "Time to confirm a new layout before it reverts."
+        "defaultValue": 15
       }
     ]
+  },
+  "omarchy": {
+    "clonedFrom": "omarchy.monitor"
   }
 }

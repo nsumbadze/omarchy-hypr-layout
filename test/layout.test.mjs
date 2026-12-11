@@ -7,7 +7,7 @@ const source = readFileSync(new URL("../lib/Layout.js", import.meta.url), "utf8"
 const L = new Function(source + `
 return { parseMonitors, logicalSize, arrange, preset, snap, nudge, problems, toLua, toConf, changes,
   changeCount, scalesFor, toProfile, applyProfile, autoProfileFor, parseLegacyProfile, parseProfiles,
-  upsertProfile, persistArgs, signature }`)()
+  upsertProfile, persistArgs, signature, vrrLua, matchingProfile }`)()
 
 const hyprctl = JSON.stringify([
   { name: "eDP-1", description: "BOE 0x0BCA", width: 2880, height: 1800, refreshRate: 120.0, x: 0, y: 0, scale: 2,
@@ -179,6 +179,20 @@ test("profile store is bounded and upserts", () => {
   const b = L.toProfile("B", cur, true)
   const list = L.upsertProfile(L.upsertProfile([], a), b)
   assert.deepEqual(list.map(p => p.name), ["B"])
+})
+
+test("mirror and only follow the chosen source", () => {
+  const m = L.parseMonitors(hyprctl)
+  assert.deepEqual(L.preset(m, "mirror", "DP-1").map(x => [x.name, x.mirror]), [["eDP-1", "DP-1"], ["DP-1", ""], ["HDMI-A-2", "DP-1"]])
+  assert.deepEqual(L.preset(m, "only", "HDMI-A-2").map(x => x.enabled), [false, false, true])
+})
+
+test("vrr lua and matching profile", () => {
+  assert.equal(L.vrrLua("DP-1", 2), 'hl.monitor({ output = "DP-1", vrr = 2 })')
+  assert.throws(() => L.vrrLua('x" })', 1))
+  const cur = L.parseMonitors(hyprctl)
+  const p = L.toProfile("Now", cur, false)
+  assert.equal(L.matchingProfile([L.toProfile("Other", L.preset(cur, "mirror"), false), p], cur).name, "Now")
 })
 
 test("persist args skip off and mirrored monitors", () => {
