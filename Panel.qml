@@ -1508,7 +1508,7 @@ Panel {
             Grid {
               id: resolutionGrid
               width: parent.width
-              columns: Math.max(1, root.current ? root.current.resolutions.length : 1)
+              columns: Math.max(1, Math.min(4, root.current ? root.current.resolutions.length : 1))
               spacing: Style.spacing.xs
 
               readonly property real cellWidth: (width - spacing * (columns - 1)) / columns
