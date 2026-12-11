@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.nsumbadze.hypr-layout",
+  "name": "hypr-layout",
+  "version": "2.0.0",
+  "author": "nsumbadze",
+  "license": "MIT",
+  "description": "Drag-and-drop monitor layout with per-display mode, scale, rotation, VRR and mirroring, a revert timer, and profiles that switch on dock and undock.",
+  "kinds": [
+    "bar-widget",
+    "service"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml",
+    "service": "Service.qml"
+  },
+  "barWidget": {
+    "displayName": "hypr-layout",
+    "description": "Monitor layout, modes and profiles.",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "confirmSeconds": 15
+    },
+    "schema": [
+      {
+        "key": "confirmSeconds",
+        "type": "integer",
+        "label": "Seconds to keep or revert",
+        "min": 5,
+        "max": 60,
+        "step": 1,
+        "defaultValue": 15,
+        "description": "Time to confirm a new layout before it reverts."
+      }
+    ]
+  }
+}
