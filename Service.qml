@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import qs.Commons as Commons
 import "components"
 import "lib/Layout.js" as Layout
 
@@ -17,20 +18,43 @@ Item {
 
   // Set when a monitor came or went, so the next read decides.
   property bool pending: true
+  // A change that was never kept or reverted (the shell restarted or the
+  // session ended during the countdown) goes back first, once, at start.
+  property bool recovering: true
+
+  Commons.Translations { id: tr; directory: Qt.resolvedUrl("i18n") }
 
   Displays {
     id: displays
     onRefreshed: {
+      if (root.recovering) { root.recover(); return }
       if (!root.pending || !profiles.ready) return
       root.pending = false
       root.check()
     }
   }
 
+  Pending {
+    id: unconfirmed
+    onReadyChanged: if (ready && displays.loaded && root.recovering) root.recover()
+  }
+
+  function recover() {
+    if (!unconfirmed.ready || !displays.loaded) return
+    root.recovering = false
+    var back = unconfirmed.stored
+    if (!back) { root.pending = false; if (profiles.ready) root.check(); return }
+    unconfirmed.clear()
+    root.pending = false
+    displays.apply(back, false)
+    displays.persist(back)
+    Quickshell.execDetached(["omarchy-notification-send", "-g", "\u{F037A}", "hypr-layout", tr.t("notify.reverted")])
+  }
+
   Profiles {
     id: profiles
     monitors: displays.current
-    onReadyChanged: if (ready && root.pending && displays.loaded) { root.pending = false; root.check() }
+    onReadyChanged: if (ready && root.pending && !root.recovering && displays.loaded) { root.pending = false; root.check() }
   }
 
   function check() {

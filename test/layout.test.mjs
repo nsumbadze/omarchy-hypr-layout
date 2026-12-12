@@ -7,7 +7,7 @@ const source = readFileSync(new URL("../lib/Layout.js", import.meta.url), "utf8"
 const L = new Function(source + `
 return { parseMonitors, logicalSize, arrange, preset, snap, nudge, problems, toLua, toConf, changes,
   changeCount, scalesFor, toProfile, applyProfile, autoProfileFor, parseLegacyProfile, parseProfiles,
-  upsertProfile, persistArgs, signature, vrrLua, matchingProfile }`)()
+  upsertProfile, persistArgs, signature, vrrLua, matchingProfile, serializePending, parsePending }`)()
 
 const hyprctl = JSON.stringify([
   { name: "eDP-1", description: "BOE 0x0BCA", width: 2880, height: 1800, refreshRate: 120.0, x: 0, y: 0, scale: 2,
@@ -198,4 +198,19 @@ test("vrr lua and matching profile", () => {
 test("persist args skip off and mirrored monitors", () => {
   const d = L.preset(L.parseMonitors(hyprctl), "mirror")
   assert.deepEqual(L.persistArgs(d), [["eDP-1", "2", "2880x1800@120", "0x0", "0"]])
+})
+
+test("pending snapshot round-trips and refuses anything unsafe", () => {
+  const cur = L.parseMonitors(hyprctl)
+  const back = L.parsePending(L.serializePending(cur))
+  assert.deepEqual(back, JSON.parse(JSON.stringify(cur)))
+  assert.equal(L.parsePending(""), null)
+  assert.equal(L.parsePending("not json"), null)
+  assert.equal(L.parsePending(JSON.stringify({ version: 2, monitors: cur })), null)
+  assert.equal(L.parsePending(JSON.stringify({ version: 1, monitors: [] })), null)
+  const allOff = cur.map(d => ({ ...d, enabled: false }))
+  assert.equal(L.parsePending(L.serializePending(allOff)), null)
+  const evil = JSON.parse(JSON.stringify(cur))
+  evil[0].name = 'DP-1" }) os.execute("rm'
+  assert.equal(L.parsePending(L.serializePending(evil)), null)
 })

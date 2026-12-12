@@ -454,7 +454,10 @@ Panel {
   // Before a change that can leave a screen black or misplaced: remember
   // what runs now, once, and ask after the change lands.
   function beginRisk() {
-    if (!root.snapshot) root.snapshot = Layout.clone(root.all)
+    if (!root.snapshot) {
+      root.snapshot = Layout.clone(root.all)
+      pending.save(root.snapshot)
+    }
     root.riskQueued = true
   }
 
@@ -469,6 +472,7 @@ Panel {
     countdownTimer.stop()
     root.countdown = 0
     root.snapshot = null
+    pending.clear()
     // Omarchy's commands already saved what they set; this saves the rest
     // (VRR, off, mirror) where Auto-switch can bring it back.
     live.persist(root.all)
@@ -485,11 +489,12 @@ Panel {
     var back = root.snapshot
     root.snapshot = null
     root.vrrChosen = ({})
-    if (!back) return
+    if (!back) { pending.clear(); return }
     var lua = ""
-    try { lua = Layout.toLua(back) } catch (e) { return }
+    try { lua = Layout.toLua(back) } catch (e) { pending.clear(); return }
     runAction(["hyprctl", "eval", lua])
     live.persist(back)
+    pending.clear()
   }
 
   function evalRisky(lua) {
@@ -836,6 +841,7 @@ Panel {
 
   Commons.Translations { id: tr; directory: Qt.resolvedUrl("i18n") }
   Displays { id: live }
+  Pending { id: pending }
   Profiles { id: profiles; monitors: live.current }
   Identify { id: identify; order: Layout.spatialOrder(live.current).concat(live.current.filter(function(d) { return !d.enabled }).map(function(d) { return d.name })) }
 

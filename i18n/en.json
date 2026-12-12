@@ -24,5 +24,6 @@
   "profile.deleteHint": "Right-click to delete",
   "profile.save": "Save current layout",
   "profile.name": "Profile name",
-  "profile.autoName": "Auto %1"
+  "profile.autoName": "Auto %1",
+  "notify.reverted": "Display change wasn't kept, so it was reverted"
 }
