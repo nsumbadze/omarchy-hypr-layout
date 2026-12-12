@@ -6,7 +6,8 @@
 # command checks each value itself and refuses anything out of place.
 set -u
 
-command -v omarchy-hyprland-monitor-persist >/dev/null || exit 0
+# Without Omarchy's command nothing is saved, and the caller must know.
+command -v omarchy-hyprland-monitor-persist >/dev/null || exit 1
 
 status=0
 while (($# >= 5)); do

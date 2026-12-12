@@ -282,7 +282,8 @@ Panel {
     if (section === "displays") return Math.max(0, currentIndex)
     // The other choice, so arriving shows as it turns bold, and Enter switches.
     if (section === "mirror") return mirrorEnabled ? 1 : 0
-    if (section === "confirm") return 1
+    // Revert first: on a broken screen, Enter should be the safe choice.
+    if (section === "confirm") return 0
     return 0
   }
 
@@ -459,18 +460,41 @@ Panel {
 
   // A change that can leave a screen black or misplaced runs only once what
   // runs now is saved as the rollback marker; the countdown follows it.
-  function risky(run) {
+  // `name` is the monitor being changed, or "" when the change spans them all.
+  function risky(run, name) {
+    if (root.revertTarget || root.confirmWaiting) return
+    // A countdown waits for this change to land, then starts over.
+    if (countdownTimer.running) { countdownTimer.stop(); root.countdown = 0 }
     if (root.snapshot && !root.snapshotSaving) {
       root.riskQueued = true
       run()
       return
     }
+    if (!root.snapshotSaving) {
+      var snap = Layout.clone(root.all)
+      // Without the monitors as they are now there is nothing to go back to.
+      if (Layout.placed(snap).length === 0 || (name && !Layout.find(snap, name))) {
+        root.pendingRects = null
+        notify(tr.t("notify.notReady"), true)
+        return
+      }
+      root.snapshot = snap
+      root.snapshotSaving = true
+      pending.save(root.snapshot)
+    }
     root.riskWaiting = root.riskWaiting.concat([run])
-    if (root.snapshotSaving) return
-    root.snapshot = Layout.clone(root.all)
-    root.snapshotSaving = true
-    pending.save(root.snapshot)
   }
+
+  function notify(text, critical) {
+    var argv = ["omarchy-notification-send"]
+    if (critical) argv = argv.concat(["-u", "critical"])
+    Quickshell.execDetached(argv.concat(["-g", "\u{F037A}", "hypr-layout", text]))
+  }
+
+  // Keep or Revert asked for while a change is still landing: done after it.
+  property string confirmWaiting: ""
+  property bool actionFailed: false
+  readonly property bool changeInFlight: actionBusy || snapshotSaving || riskQueued
 
   function snapshotSaved(ok) {
     root.snapshotSaving = false
@@ -480,7 +504,7 @@ Panel {
       // Nothing was changed: without the marker there is no safe way back.
       root.snapshot = null
       root.pendingRects = null
-      Quickshell.execDetached(["omarchy-notification-send", "-u", "critical", "-g", "\u{F037A}", "hypr-layout", tr.t("notify.markerFailed")])
+      notify(tr.t("notify.markerFailed"), true)
       return
     }
     root.riskQueued = true
@@ -494,36 +518,74 @@ Panel {
     countdownTimer.restart()
   }
 
+  // Nothing to keep unless a change is waiting; one still landing is kept
+  // once it has.
   function keepChanges() {
+    if (!root.snapshot || root.revertTarget) return
+    if (root.changeInFlight) { root.confirmWaiting = "keep"; return }
     countdownTimer.stop()
     root.countdown = 0
     root.snapshot = null
     pending.clear()
+    // Saved from a fresh read, so a quick Keep can't save what ran before.
+    root.keepWanted = true
+    live.refresh()
+  }
+
+  property bool keepWanted: false
+  function saveKept() {
+    root.keepWanted = false
     // Omarchy's commands already saved what they set; this saves the rest
     // (VRR, off, mirror) where Auto-switch can bring it back.
     live.persist(root.all)
     if (root.autoSwitch && root.all.length > 1) {
       var existing = Layout.autoProfileFor(profiles.profiles, root.all)
-      var name = existing ? existing.name : tr.t("profile.autoName").arg(Layout.placed(root.all).length)
+      var name = existing ? existing.name : Layout.autoName(root.all)
+      var manual = profiles.byName(name)
+      if (manual && !manual.auto) name = (name.slice(0, 41) + " (auto)")
       profiles.save(Layout.toProfile(name, root.all, true))
     }
   }
 
   function revertChanges() {
+    if (!root.snapshot || root.revertTarget) return
+    if (root.changeInFlight) { root.confirmWaiting = "revert"; return }
     countdownTimer.stop()
     root.countdown = 0
     var back = root.snapshot
     root.snapshot = null
     root.vrrChosen = ({})
-    if (!back) { pending.clear(); return }
+    if (!Layout.safeFor(back, root.all)) {
+      // Monitors were plugged in or out since: the old arrangement doesn't
+      // fit what is connected, and could turn the only screen off.
+      pending.clear()
+      notify(tr.t("notify.monitorsChanged"), true)
+      return
+    }
     // The marker stays until the old arrangement is back and saved; if
     // either fails, the service tries again when the shell next starts.
     root.revertTarget = back
     live.apply(back, false)
   }
 
+  // A change whose command failed goes back at once, without a countdown.
+  function settleRisk() {
+    root.riskQueued = false
+    var wanted = root.confirmWaiting
+    root.confirmWaiting = ""
+    if (root.actionFailed) {
+      root.actionFailed = false
+      notify(tr.t("notify.changeFailed"), true)
+      root.revertChanges()
+      return
+    }
+    if (wanted === "keep") { root.keepChanges(); return }
+    if (wanted === "revert") { root.revertChanges(); return }
+    root.startCountdown()
+  }
+
   function evalRisky(lua) {
-    risky(function() { runAction(["hyprctl", "eval", lua]) })
+    risky(function() { runAction(["hyprctl", "eval", lua]) }, "")
   }
 
   // Hyprland reports VRR as on or off, so "fullscreen only" reads as off
@@ -683,7 +745,7 @@ Panel {
   function runNextAction() {
     if (actionProc.running || awaitingFreshState) return
     if (queuedActions.length === 0) {
-      if (root.riskQueued) root.startCountdown()
+      if (root.riskQueued && !root.snapshotSaving) root.settleRisk()
       // A read already under way started before this command landed.
       if (stateProc.running) rereadState = true
       else refresh()
@@ -722,18 +784,20 @@ Panel {
   }
 
   function setResolution(name, resolution) {
-    risky(function() { runAction(["omarchy-hyprland-monitor-resolution", "--monitor", name, resolution]) })
+    risky(function() { runAction(["omarchy-hyprland-monitor-resolution", "--monitor", name, resolution]) }, name)
   }
 
   function setMirror(enabled) {
     if (enabled === mirrorEnabled) return
+    // Omarchy's mirror switch lives in its own file that Revert can't undo.
+    if (root.snapshot || root.changeInFlight) return
     pendingMirror = enabled ? "on" : "off"
     mirrorSettle.restart()
     runAction(["omarchy-hyprland-monitor-internal-mirror", enabled ? "on" : "off"])
   }
 
   function setRotation(name, degrees) {
-    risky(function() { runAction(["omarchy-hyprland-monitor-rotate", "--monitor", name, String(degrees)]) })
+    risky(function() { runAction(["omarchy-hyprland-monitor-rotate", "--monitor", name, String(degrees)]) }, name)
   }
 
   // The layout map's right-click menu: the display it's for, where it opened
@@ -799,7 +863,7 @@ Panel {
     risky(function() {
       if (actionBusy) queuedActions = queuedActions.concat([{ layout: place }])
       else runAction(layoutCommand(rects))
-    })
+    }, "")
   }
 
   function layoutCommand(rects) {
@@ -865,6 +929,17 @@ Panel {
   Commons.Translations { id: tr; directory: Qt.resolvedUrl("i18n") }
   Displays {
     id: live
+    onRefreshed: {
+      if (root.keepWanted) root.saveKept()
+      // Plugged in or out while a change waits: the snapshot no longer fits.
+      if (root.snapshot && !root.snapshotSaving && !root.changeInFlight && Layout.signature(live.current) !== Layout.signature(root.snapshot)) {
+        countdownTimer.stop()
+        root.countdown = 0
+        root.snapshot = null
+        pending.clear()
+        notify(tr.t("notify.monitorsChanged"), false)
+      }
+    }
     onApplied: function(ok) {
       if (!root.revertTarget) return
       if (ok) live.persistChecked(root.revertTarget)
@@ -883,13 +958,13 @@ Panel {
     onSaved: function(ok) { root.snapshotSaved(ok) }
     // A marker left behind would revert a kept change at the next start.
     onCleared: function(ok) {
-      if (!ok) Quickshell.execDetached(["omarchy-notification-send", "-u", "critical", "-g", "\u{F037A}", "hypr-layout", tr.t("notify.clearFailed")])
+      if (!ok) root.notify(tr.t("notify.clearFailed"), true)
     }
   }
 
   function revertFailed() {
     root.revertTarget = null
-    Quickshell.execDetached(["omarchy-notification-send", "-u", "critical", "-g", "\u{F037A}", "hypr-layout", tr.t("notify.revertFailed")])
+    notify(tr.t("notify.revertFailed"), true)
   }
   Profiles { id: profiles; monitors: live.current }
   Identify { id: identify; order: Layout.spatialOrder(live.current).concat(live.current.filter(function(d) { return !d.enabled }).map(function(d) { return d.name })) }
@@ -1017,7 +1092,12 @@ Panel {
 
   Process {
     id: actionProc
-    stdout: StdioCollector { waitForEnd: true }
+    stdout: StdioCollector {
+      waitForEnd: true
+      // `hyprctl eval` exits 0 and prints the Lua error.
+      onStreamFinished: if (root.snapshot && actionProc.command[0] === "hyprctl" && /error/i.test(text)) root.actionFailed = true
+    }
+    onExited: function(code) { if (code !== 0 && root.snapshot) root.actionFailed = true }
     // The next one starts a turn later, not from inside this change.
     onRunningChanged: {
       if (running) return

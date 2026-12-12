@@ -7,15 +7,18 @@ panel does, plus:
 
 - **Keep or revert.** A resolution, refresh rate, rotation, layout, VRR, preset
   or profile change asks to be kept and goes back after 15 seconds if you don't
-  answer. A black screen fixes itself.
+  answer, also when the shell restarts or you log out before answering.
 - **VRR** per display: off, on, or fullscreen only.
 - **Presets** for the shown display: Extend, Stack, Mirror (any display, not
   only the laptop's), Only this (turns the others off).
 - **Profiles.** Save a layout and apply it in one click.
 - **Auto-switch.** A kept layout is remembered for that exact set of monitors
-  and applied when they're connected again. Dock at the desk and the laptop
-  screen goes off; undock and it comes back. Monitors are matched by make, model
-  and serial, so docks renaming ports don't matter.
+  and applied at login and when they're connected again. Dock at the desk and
+  the laptop screen goes off; undock and it comes back. Monitors are matched by
+  make, model and serial, so docks renaming ports don't matter. It never runs
+  while a change waits for Keep, never turns on a laptop screen that is off (the
+  lid may be shut), and never applies a layout that leaves no screen on. Turn it
+  off with `autoSwitch false`: saved layouts are then neither applied nor saved.
 - **Identify.** Each display's number on its screen.
 
 <p align="center">
@@ -47,7 +50,7 @@ move the shown display in the layout. Added:
 
 | | |
 | --- | --- |
-| Enter / Esc on the Keep row | keep / revert |
+| Enter on the Keep row | the selected choice (Revert is selected first) |
 | i | identify |
 | Right-click a profile | delete it |
 
@@ -68,24 +71,42 @@ o.bind("SUPER + P", "Mirror displays", "omarchy-shell omarchy.monitor preset mir
 Settings (`omarchy bar set io.github.nsumbadze.hypr-layout <key> <value>`):
 `autoSwitch` (true), `confirmSeconds` (15).
 
-## Profiles
+## Files
 
-Stored in `~/.config/hypr-layout/profiles.json`. Profiles from the old
-hypr-layout TUI (`~/.config/hypr-layout/profiles/*.conf`) show up next to them.
+| File | |
+| --- | --- |
+| `~/.config/hypr-layout/profiles.json` | saved and automatic profiles; made the first time one is saved |
+| `~/.local/state/hypr-layout/pending.json` | the layout to go back to while a change waits for Keep; removed once kept or reverted |
+| `~/.local/state/hypr-layout/pending.json.bad` | an undo file that couldn't be used, set aside |
+| Omarchy's monitor settings | written by Omarchy's own commands, as in the built-in panel |
+
+If `profiles.json` isn't valid JSON, hypr-layout leaves it alone and saves no
+profiles until it is fixed. Profiles from the old hypr-layout TUI
+(`~/.config/hypr-layout/profiles/*.conf`) show up next to the saved ones.
 
 ## How it works
 
 Resolution, refresh, scale, rotation and layout go through Omarchy's own
 commands, as in the built-in panel. VRR, presets and profiles are one
 `hyprctl eval` of `hl.monitor()` calls, with names, modes and positions checked
-before they reach Lua. Before a risky change the panel keeps a snapshot of every
-monitor; Revert applies it in one step and saves it back to Omarchy's monitor
-settings.
+before they reach Lua.
+
+Omarchy's commands save what they set right away, so before a risky change the
+panel writes every monitor's current settings to `pending.json`, and the change
+runs only once that write has succeeded. Revert applies the snapshot in one
+step and saves the monitors that are on through Omarchy. The file is removed
+only after both worked; if anything fails, or the shell restarts or the session
+ends during the countdown, it is applied when the shell starts again. A snapshot
+is never applied to a different set of monitors: if one is plugged in or out
+during the countdown, the current layout stays and you get a notification.
+
+Remove the plugin only after answering a countdown: once it's gone nothing
+reverts an unanswered change.
 
 ## Development
 
 ```sh
-node --test test/     # presets, snapping, Lua output, profiles
+node --test test/     # presets, snapping, Lua output, profiles, rollback
 omarchy plugin validate .
 ```
 
@@ -107,5 +128,5 @@ profiles, VRR, mirroring and safe apply come from it.
 
 ## License
 
-[MIT](LICENSE). Contains code from [Omarchy](https://github.com/basecamp/omarchy)'s
+[MIT](LICENSE). Contains code from [Omarchy](https://github.com/omacom/omarchy)'s
 Display panel, MIT, Copyright (c) David Heinemeier Hansson.

@@ -14,6 +14,10 @@ Item {
   // Monitors as they are now, to resolve the TUI's port names to monitors.
   property var monitors: []
   property bool ready: false
+  // Set when profiles.json holds text that isn't a profile list: nothing is
+  // written over it until it is fixed by hand.
+  property bool unreadable: false
+  property bool dirMade: false
 
   readonly property string dir: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/hypr-layout"
   readonly property string pluginDir: Qt.resolvedUrl("..").toString().replace(/^file:\/\//, "")
@@ -55,7 +59,16 @@ Item {
   }
 
   function write() {
+    if (!root.ready || root.unreadable) return
+    if (!root.dirMade) { mkdir.running = true; return }
     file.setText(Layout.serializeProfiles(root.profiles))
+  }
+
+  // The folder is made the first time a profile is saved, not at start.
+  Process {
+    id: mkdir
+    command: ["mkdir", "-p", root.dir]
+    onExited: function(code) { if (code === 0) { root.dirMade = true; root.write() } }
   }
 
   FileView {
@@ -65,11 +78,16 @@ Item {
     watchChanges: true
     atomicWrites: true
     onFileChanged: reload()
-    onLoaded: { root.profiles = Layout.parseProfiles(text()); root.ready = true }
-    onLoadFailed: { root.profiles = []; root.ready = true }
+    onLoaded: {
+      var list = Layout.parseProfilesStrict(text())
+      root.unreadable = list === null
+      root.profiles = list || []
+      root.dirMade = true
+      root.ready = true
+    }
+    onLoadFailed: { root.profiles = []; root.unreadable = false; root.ready = true }
   }
 
-  Component.onCompleted: Quickshell.execDetached(["mkdir", "-p", root.dir])
 
   Process {
     id: legacyReader

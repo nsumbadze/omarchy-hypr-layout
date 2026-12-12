@@ -40,6 +40,7 @@ Item {
     }
     if (remember) root.previous = Layout.clone(root.current)
     root.lastError = ""
+    writer.output = ""
     writer.command = ["hyprctl", "eval", lua]
     writer.running = true
   }
@@ -93,8 +94,8 @@ Item {
   Process {
     id: writer
     property string output: ""
-    stdout: StdioCollector { onStreamFinished: writer.output = text }
-    stderr: StdioCollector { onStreamFinished: if (text.trim()) root.lastError = text.trim().slice(0, 300) }
+    stdout: StdioCollector { waitForEnd: true; onStreamFinished: writer.output = text }
+    stderr: StdioCollector { waitForEnd: true; onStreamFinished: if (text.trim()) root.lastError = text.trim().slice(0, 300) }
     onExited: function(code) {
       // `hyprctl eval` prints "ok" on success and the Lua error otherwise.
       var ok = code === 0 && !/error/i.test(writer.output)

@@ -9,7 +9,7 @@ import { join } from "node:path"
 
 const root = new URL("..", import.meta.url).pathname
 const layoutSrc = readFileSync(join(root, "lib/Layout.js"), "utf8").replace(/^\.pragma library\s*$/m, "")
-const Layout = new Function(layoutSrc + "return { parseMonitors, serializePending, parsePending, toLua }")()
+const Layout = new Function(layoutSrc + "return { parseMonitors, serializePending, parsePending, toLua, safeFor, signature, placed }")()
 const rollbackSrc = readFileSync(join(root, "lib/Rollback.js"), "utf8").replace(/^\.(pragma|import).*$/gm, "")
 const Rollback = new Function("Layout", rollbackSrc + "return { step }")(Layout)
 
@@ -66,7 +66,7 @@ test("recovery: nothing to do without a marker", () => {
 })
 
 test("recovery: restore, then save, then remove the marker, in that order", () => {
-  let s = Rollback.step("read", { text: marker })
+  let s = Rollback.step("read", { text: marker, connected: monitors })
   assert.equal(s.run, "apply"); assert.deepEqual(s.drafts, JSON.parse(marker).monitors)
   s = Rollback.step(s.state, { ok: true }); assert.equal(s.run, "persist")
   s = Rollback.step(s.state, { ok: true }); assert.equal(s.run, "clear")
@@ -75,7 +75,7 @@ test("recovery: restore, then save, then remove the marker, in that order", () =
 
 test("recovery: any failed step keeps the marker for the next start", () => {
   for (const failAt of ["apply", "persist", "clear"]) {
-    let s = Rollback.step("read", { text: marker })
+    let s = Rollback.step("read", { text: marker, connected: monitors })
     const runs = []
     while (s.state !== "done" && s.state !== "failed") {
       s = Rollback.step(s.state, { ok: s.state !== failAt })
@@ -91,10 +91,10 @@ test("recovery: an interrupted restore runs again from the marker at next start"
   const state = fresh()
   assert.equal(pending(state, "save", marker).status, 0)
   // First start: read and apply begin, then the shell is killed before persist.
-  let s = Rollback.step("read", { text: pending(state, "read").stdout })
+  let s = Rollback.step("read", { text: pending(state, "read").stdout, connected: monitors })
   assert.equal(s.run, "apply")
   // Next start: the marker is still there and recovery begins again.
-  s = Rollback.step("read", { text: pending(state, "read").stdout })
+  s = Rollback.step("read", { text: pending(state, "read").stdout, connected: monitors })
   assert.equal(s.run, "apply")
 })
 
@@ -102,10 +102,16 @@ test("recovery: an unreadable marker is set aside, never applied", () => {
   const state = fresh()
   mkdirSync(join(state, "hypr-layout"), { recursive: true })
   writeFileSync(join(state, "hypr-layout", "pending.json"), '{"version":1,"monitors":[{"name":"DP-1\\" }) os.execute(\\"rm","enabled":true}]}')
-  const s = Rollback.step("read", { text: pending(state, "read").stdout })
+  const s = Rollback.step("read", { text: pending(state, "read").stdout, connected: monitors })
   assert.deepEqual(s, { state: "failed", run: "discard" })
   assert.equal(pending(state, "discard").status, 0)
   assert.ok(existsSync(join(state, "hypr-layout", "pending.json.bad")))
   assert.equal(pending(state, "read").stdout, "")
   rmSync(state, { recursive: true })
+})
+
+test("recovery: a snapshot saved for other monitors is set aside, never applied", () => {
+  const other = monitors.map(d => ({ ...d, name: "HDMI-A-9", description: "Other" }))
+  assert.deepEqual(Rollback.step("read", { text: marker, connected: other }), { state: "failed", run: "discard" })
+  assert.deepEqual(Rollback.step("read", { text: marker, connected: [] }), { state: "failed", run: "discard" })
 })

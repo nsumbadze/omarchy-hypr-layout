@@ -7,7 +7,7 @@ const source = readFileSync(new URL("../lib/Layout.js", import.meta.url), "utf8"
 const L = new Function(source + `
 return { parseMonitors, logicalSize, arrange, preset, snap, nudge, problems, toLua, toConf, changes,
   changeCount, scalesFor, toProfile, applyProfile, autoProfileFor, parseLegacyProfile, parseProfiles,
-  upsertProfile, persistArgs, signature, vrrLua, matchingProfile, serializePending, parsePending }`)()
+  upsertProfile, persistArgs, signature, vrrLua, matchingProfile, serializePending, parsePending, safeFor, isInternal, keepInternalOff, parseProfilesStrict, autoName }`)()
 
 const hyprctl = JSON.stringify([
   { name: "eDP-1", description: "BOE 0x0BCA", width: 2880, height: 1800, refreshRate: 120.0, x: 0, y: 0, scale: 2,
@@ -203,7 +203,7 @@ test("persist args skip off and mirrored monitors", () => {
 test("pending snapshot round-trips and refuses anything unsafe", () => {
   const cur = L.parseMonitors(hyprctl)
   const back = L.parsePending(L.serializePending(cur))
-  assert.deepEqual(back, JSON.parse(JSON.stringify(cur)))
+  assert.deepEqual(back, JSON.parse(JSON.stringify(cur)).map(({ modes, ...d }) => d))
   assert.equal(L.parsePending(""), null)
   assert.equal(L.parsePending("not json"), null)
   assert.equal(L.parsePending(JSON.stringify({ version: 2, monitors: cur })), null)
@@ -213,4 +213,33 @@ test("pending snapshot round-trips and refuses anything unsafe", () => {
   const evil = JSON.parse(JSON.stringify(cur))
   evil[0].name = 'DP-1" }) os.execute("rm'
   assert.equal(L.parsePending(L.serializePending(evil)), null)
+})
+
+test("snapshots apply only to the same connected monitors, with one left on", () => {
+  const cur = L.parseMonitors(hyprctl)
+  assert.equal(L.safeFor(cur, cur), true)
+  assert.equal(L.safeFor([], cur), false)
+  assert.equal(L.safeFor(cur.slice(1), cur), false)            // a monitor was plugged in or out since
+  assert.equal(L.safeFor(cur.map(d => ({ ...d, enabled: false })), cur), false)
+  assert.ok(!JSON.parse(L.serializePending(cur)).monitors.some(d => "modes" in d))
+})
+
+test("auto-switch leaves a laptop panel off when it is off now", () => {
+  const cur = L.parseMonitors(hyprctl)
+  const lap = cur.find(d => L.isInternal(d.name))
+  if (!lap) return
+  const now = cur.map(d => d.name === lap.name ? { ...d, enabled: false } : d)
+  const target = cur.map(d => ({ ...d, enabled: true }))
+  assert.equal(L.keepInternalOff(target, now).find(d => d.name === lap.name).enabled, false)
+  assert.equal(L.isInternal("DP-1"), false)
+})
+
+test("a profiles file that doesn't parse is never treated as empty", () => {
+  assert.deepEqual(L.parseProfilesStrict(""), [])
+  assert.equal(L.parseProfilesStrict("{ broken"), null)
+  assert.equal(L.parseProfilesStrict('{"other": 1}'), null)
+  assert.deepEqual(L.parseProfilesStrict('{"profiles": []}'), [])
+  const cur = L.parseMonitors(hyprctl)
+  assert.match(L.autoName(cur), /^Auto /)
+  assert.notEqual(L.autoName(cur), L.autoName(cur.slice(1)))
 })

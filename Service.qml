@@ -40,13 +40,24 @@ Item {
       root.pending = false
       root.check()
     }
-    onApplied: function(ok) { if (root.recoveryState === "apply") root.advance({ ok: ok }) }
+    onApplied: function(ok) {
+      if (root.recoveryState === "apply") { root.advance({ ok: ok }); return }
+      if (root.autoApplying) {
+        var name = root.autoApplying
+        root.autoApplying = ""
+        if (ok) root.notify(tr.t("notify.profileApplied").arg(name), false)
+      }
+    }
     onPersisted: function(ok) { if (root.recoveryState === "persist") root.advance({ ok: ok }) }
   }
 
   Pending {
     id: unconfirmed
-    onReadDone: function(text, ok) { if (root.recoveryState === "read") root.advance({ text: ok ? text : "" }) }
+    onReadDone: function(text, ok) {
+      if (root.recoveryState === "read") { root.advance({ text: ok ? text : "", connected: displays.current }); return }
+      // Auto-switch gate: a change waiting for Keep (or its marker) wins.
+      if (root.gateOpen) { root.gateOpen = false; if (ok && !String(text).trim()) root.applyAuto() }
+    }
     onCleared: function(ok) { if (root.recoveryState === "clear") root.advance({ ok: ok }) }
   }
 
@@ -57,7 +68,11 @@ Item {
     else if (next.run === "persist") displays.persistChecked(root.recoveryTarget)
     else if (next.run === "clear") unconfirmed.clear()
     else if (next.run === "discard") { unconfirmed.discard(); notify(tr.t("notify.markerUnreadable"), true) }
-    else if (next.run === "notify-reverted") notify(tr.t("notify.reverted"), false)
+    else if (next.run === "notify-reverted") {
+      // What was just restored stays: no auto profile on top of it this start.
+      root.lastSignature = Layout.signature(displays.current)
+      notify(tr.t("notify.reverted"), false)
+    }
     else if (next.run === "notify-failed") notify(tr.t("notify.recoveryFailed"), true)
     if (next.state === "done" || next.state === "failed") finishRecovery()
   }
@@ -81,15 +96,45 @@ Item {
     onReadyChanged: if (ready && root.pending && !root.recovering && displays.loaded) { root.pending = false; root.check() }
   }
 
+  // The Auto-switch setting from this plugin's bar entry (on unless turned off).
+  readonly property bool autoSwitch: {
+    var layout = root.shell && root.shell.barConfig ? root.shell.barConfig.layout : null
+    var id = root.manifest && root.manifest.id ? root.manifest.id : "io.github.nsumbadze.hypr-layout"
+    if (layout) for (var section in layout) {
+      var entries = layout[section] || []
+      for (var i = 0; i < entries.length; i++) {
+        if (entries[i] && entries[i].id === id && entries[i].autoSwitch !== undefined && entries[i].autoSwitch !== null)
+          return String(entries[i].autoSwitch) !== "false"
+      }
+    }
+    return true
+  }
+
+  // The connected monitors at the last check: Hyprland also reports a monitor
+  // as removed when it is only turned off, which must not count.
+  property string lastSignature: ""
+  property bool gateOpen: false
+  property string autoApplying: ""
+
   function check() {
+    var sig = Layout.signature(displays.current)
+    if (sig === root.lastSignature) return
+    root.lastSignature = sig
+    if (!root.autoSwitch || !Layout.autoProfileFor(profiles.profiles, displays.current)) return
+    root.gateOpen = true
+    unconfirmed.read()
+  }
+
+  function applyAuto() {
     var profile = Layout.autoProfileFor(profiles.profiles, displays.current)
-    if (!profile) return
-    var target = Layout.applyProfile(profile, displays.current)
+    if (!profile || !root.autoSwitch) return
+    var target = Layout.keepInternalOff(Layout.applyProfile(profile, displays.current), displays.current)
     if (Layout.changeCount(target, displays.current) === 0) return
+    if (!Layout.safeFor(target, displays.current)) return
     var issues = Layout.problems(target).filter(function(p) { return p !== "problem.gap" })
     if (issues.length) return
+    root.autoApplying = profile.name
     displays.apply(target, false)
-    Quickshell.execDetached(["omarchy-notification-send", "-g", "\u{F037A}", "hypr-layout", profile.name])
   }
 
   Connections {
