@@ -8,7 +8,9 @@ set -u
 
 command -v omarchy-hyprland-monitor-persist >/dev/null || exit 0
 
+status=0
 while (($# >= 5)); do
-  omarchy-hyprland-monitor-persist "$1" "$2" "$3" "$4" "$5" || true
+  omarchy-hyprland-monitor-persist "$1" "$2" "$3" "$4" "$5" || status=1
   shift 5
 done
+exit $status

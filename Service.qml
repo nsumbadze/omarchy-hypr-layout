@@ -4,6 +4,7 @@ import Quickshell.Hyprland
 import qs.Commons as Commons
 import "components"
 import "lib/Layout.js" as Layout
+import "lib/Rollback.js" as Rollback
 
 // Brings back the automatic profile for whatever set of monitors is plugged
 // in: dock at the desk and the laptop screen goes off and the two externals
@@ -24,31 +25,54 @@ Item {
 
   Commons.Translations { id: tr; directory: Qt.resolvedUrl("i18n") }
 
+  // Where recovery stands (lib/Rollback.js) and the monitors it restores.
+  property string recoveryState: ""
+  property var recoveryTarget: null
+
   Displays {
     id: displays
     onRefreshed: {
-      if (root.recovering) { root.recover(); return }
+      if (root.recovering) {
+        if (root.recoveryState === "") { root.recoveryState = "read"; unconfirmed.read() }
+        return
+      }
       if (!root.pending || !profiles.ready) return
       root.pending = false
       root.check()
     }
+    onApplied: function(ok) { if (root.recoveryState === "apply") root.advance({ ok: ok }) }
+    onPersisted: function(ok) { if (root.recoveryState === "persist") root.advance({ ok: ok }) }
   }
 
   Pending {
     id: unconfirmed
-    onReadyChanged: if (ready && displays.loaded && root.recovering) root.recover()
+    onReadDone: function(text, ok) { if (root.recoveryState === "read") root.advance({ text: ok ? text : "" }) }
+    onCleared: function(ok) { if (root.recoveryState === "clear") root.advance({ ok: ok }) }
   }
 
-  function recover() {
-    if (!unconfirmed.ready || !displays.loaded) return
+  function advance(result) {
+    var next = Rollback.step(root.recoveryState, result)
+    root.recoveryState = next.state
+    if (next.run === "apply") { root.recoveryTarget = next.drafts; displays.apply(next.drafts, false) }
+    else if (next.run === "persist") displays.persistChecked(root.recoveryTarget)
+    else if (next.run === "clear") unconfirmed.clear()
+    else if (next.run === "discard") { unconfirmed.discard(); notify(tr.t("notify.markerUnreadable"), true) }
+    else if (next.run === "notify-reverted") notify(tr.t("notify.reverted"), false)
+    else if (next.run === "notify-failed") notify(tr.t("notify.recoveryFailed"), true)
+    if (next.state === "done" || next.state === "failed") finishRecovery()
+  }
+
+  function finishRecovery() {
     root.recovering = false
-    var back = unconfirmed.stored
-    if (!back) { root.pending = false; if (profiles.ready) root.check(); return }
-    unconfirmed.clear()
-    root.pending = false
-    displays.apply(back, false)
-    displays.persist(back)
-    Quickshell.execDetached(["omarchy-notification-send", "-g", "\u{F037A}", "hypr-layout", tr.t("notify.reverted")])
+    root.recoveryTarget = null
+    if (root.recoveryState === "done" && profiles.ready) { root.pending = false; root.check() }
+    else root.pending = false
+  }
+
+  function notify(text, critical) {
+    var argv = ["omarchy-notification-send"]
+    if (critical) argv = argv.concat(["-u", "critical"])
+    Quickshell.execDetached(argv.concat(["-g", "\u{F037A}", "hypr-layout", text]))
   }
 
   Profiles {

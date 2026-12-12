@@ -20,6 +20,7 @@ Item {
 
   signal refreshed()
   signal applied(bool ok)
+  signal persisted(bool ok)
 
   readonly property string pluginDir: Qt.resolvedUrl("..").toString().replace(/^file:\/\//, "")
 
@@ -58,6 +59,20 @@ Item {
     var argv = [root.pluginDir + "/scripts/persist.sh"]
     for (var i = 0; i < args.length; i++) argv = argv.concat(args[i])
     if (args.length) Quickshell.execDetached(argv)
+  }
+
+  // persist(), reporting whether every monitor was saved.
+  function persistChecked(drafts) {
+    var args = Layout.persistArgs(drafts)
+    var argv = [root.pluginDir + "/scripts/persist.sh"]
+    for (var i = 0; i < args.length; i++) argv = argv.concat(args[i])
+    persistProc.command = argv
+    persistProc.running = true
+  }
+
+  Process {
+    id: persistProc
+    onExited: function(code) { root.persisted(code === 0) }
   }
 
   Process {
