@@ -1,5 +1,7 @@
 # hypr-layout
 
+![hypr-layout](preview.png)
+
 A drop-in replacement for Omarchy's Display panel. Everything the built-in
 panel does, plus:
 
