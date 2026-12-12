@@ -11,7 +11,7 @@ const root = new URL("..", import.meta.url).pathname
 const layoutSrc = readFileSync(join(root, "lib/Layout.js"), "utf8").replace(/^\.pragma library\s*$/m, "")
 const Layout = new Function(layoutSrc + "return { parseMonitors, serializePending, parsePending, toLua, safeFor, signature, placed }")()
 const rollbackSrc = readFileSync(join(root, "lib/Rollback.js"), "utf8").replace(/^\.(pragma|import).*$/gm, "")
-const Rollback = new Function("Layout", rollbackSrc + "return { step }")(Layout)
+const Rollback = new Function("Layout", rollbackSrc + "return { step, canChange, saveOutcome, revertOutcome }")(Layout)
 
 const monitors = Layout.parseMonitors(JSON.stringify([
   { name: "DP-1", description: "Acme MONITOR 27Q A0000001", width: 2560, height: 1440, refreshRate: 165, x: 0, y: 0,
@@ -114,4 +114,33 @@ test("recovery: a snapshot saved for other monitors is set aside, never applied"
   const other = monitors.map(d => ({ ...d, name: "HDMI-A-9", description: "Other" }))
   assert.deepEqual(Rollback.step("read", { text: marker, connected: other }), { state: "failed", run: "discard" })
   assert.deepEqual(Rollback.step("read", { text: marker, connected: [] }), { state: "failed", run: "discard" })
+})
+
+test("a failed revert followed by another change keeps the known-good marker", () => {
+  const state = fresh()
+  const good = monitors
+  const unconfirmed = monitors.map(d => ({ ...d, refresh: 60 }))
+  assert.equal(pending(state, "save", Layout.serializePending(good)).status, 0)   // before the change
+
+  // The revert fails: the known-good layout stays the snapshot, and changes wait for Keep or Revert.
+  const r = Rollback.revertOutcome(good, false)
+  assert.deepEqual(r, { snapshot: good, stuck: true, clear: false })
+  assert.equal(Rollback.canChange({ revertTarget: null, confirmWaiting: "", stuck: r.stuck }), false)
+  assert.equal(Rollback.canChange({ revertTarget: null, confirmWaiting: "", stuck: false }), true)
+
+  // Even if a change got through (a restart lost the panel's state), its save can't replace the marker.
+  const save = pending(state, "save", Layout.serializePending(unconfirmed))
+  assert.equal(save.status, 3)
+  assert.equal(Rollback.saveOutcome(save.status), "adopt")
+  assert.equal(pending(state, "read").stdout, Layout.serializePending(good))
+  assert.deepEqual(readdirSync(join(state, "hypr-layout")).filter(f => f.startsWith(".pending")), [])
+
+  // Restore at the next start still goes back to the known-good layout.
+  assert.deepEqual(Rollback.step("read", { text: pending(state, "read").stdout, connected: monitors }).drafts, Layout.parsePending(Layout.serializePending(good)))
+
+  // An explicit Keep removes it; the next change saves a fresh marker.
+  assert.equal(pending(state, "clear").status, 0)
+  assert.equal(pending(state, "save", Layout.serializePending(unconfirmed)).status, 0)
+  assert.equal(Rollback.saveOutcome(0), "run")
+  assert.equal(Rollback.saveOutcome(1), "abort")
 })

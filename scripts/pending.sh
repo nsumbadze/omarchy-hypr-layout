@@ -4,7 +4,10 @@
 # panel applies nothing until the marker is on disk and the service removes
 # it only after the old arrangement is back and saved.
 #
-#   pending.sh save JSON   write JSON to the marker, atomically
+#   pending.sh save JSON   write JSON to the marker, atomically, only if there
+#                          is none: exits 3 and leaves it as it is otherwise,
+#                          so a known-good layout is never replaced by a newer
+#                          unconfirmed one
 #   pending.sh read        print the marker (nothing when there is none)
 #   pending.sh clear       remove the marker
 #   pending.sh discard     set an unusable marker aside as pending.json.bad
@@ -21,8 +24,12 @@ case "${1:-}" in
     trap 'rm -f "$tmp"' EXIT
     printf '%s' "$2" > "$tmp"
     sync "$tmp" 2>/dev/null || true
-    mv -f "$tmp" "$file"
-    trap - EXIT
+    # A hard link fails, atomically, when the marker already exists.
+    if ! ln "$tmp" "$file" 2>/dev/null; then
+      [ -e "$file" ] && exit 3
+      exit 1
+    fi
+    sync "$dir" 2>/dev/null || true
     [ "$(cat "$file")" = "$2" ]
     ;;
   read)

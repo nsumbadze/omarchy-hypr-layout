@@ -28,10 +28,11 @@
   "notify.recoveryFailed": "Couldn't revert a display change that wasn't kept. It will try again next login.",
   "notify.markerUnreadable": "Couldn't read the saved display layout to revert to. Saved it as pending.json.bad.",
   "notify.markerFailed": "Display change not applied: couldn't save a way to undo it",
-  "notify.revertFailed": "Couldn't revert the display change. It will try again next login.",
+  "notify.revertFailed": "Couldn't revert the display change. Choose Keep or Revert in the display panel; until then the old layout is kept for the next login.",
   "notify.clearFailed": "Couldn't remove the display undo file. Delete ~/.local/state/hypr-layout/pending.json, or your layout reverts at next login.",
   "notify.notReady": "Display change not applied: the current layout hasn't been read yet",
   "notify.monitorsChanged": "Monitors were plugged in or out, so the change can't be reverted. Kept the current layout.",
   "notify.changeFailed": "The display change failed, so it was reverted",
-  "notify.profileApplied": "Applied profile %1"
+  "notify.profileApplied": "Applied profile %1",
+  "notify.answerFirst": "An earlier display change wasn't confirmed. Choose Keep or Revert in the display panel first."
 }

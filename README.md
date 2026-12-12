@@ -100,6 +100,10 @@ ends during the countdown, it is applied when the shell starts again. A snapshot
 is never applied to a different set of monitors: if one is plugged in or out
 during the countdown, the current layout stays and you get a notification.
 
+If a revert fails, the old layout stays in `pending.json` and the panel asks
+Keep or Revert again; no other change can be made until you choose. A new undo
+file is never written over an existing one.
+
 Remove the plugin only after answering a countdown: once it's gone nothing
 reverts an unanswered change.
 

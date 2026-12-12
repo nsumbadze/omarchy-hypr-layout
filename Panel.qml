@@ -7,6 +7,7 @@ import qs.Commons
 import qs.Commons as Commons
 import "lib/Model.js" as Model
 import "lib/Layout.js" as Layout
+import "lib/Rollback.js" as Rollback
 import "components"
 
 // hypr-layout: Omarchy's Display panel (omarchy.monitor, MIT) with
@@ -448,7 +449,10 @@ Panel {
   property var snapshot: null
   property bool riskQueued: false
   property int countdown: 0
-  readonly property bool confirming: countdown > 0
+  readonly property bool confirming: countdown > 0 || revertStuck
+  // A revert failed, or a marker from an earlier unanswered change was found:
+  // Keep or Revert must be chosen before anything else changes.
+  property bool revertStuck: false
   readonly property var confirmChoices: ["revert", "keep"]
   property bool naming: false
 
@@ -462,7 +466,11 @@ Panel {
   // runs now is saved as the rollback marker; the countdown follows it.
   // `name` is the monitor being changed, or "" when the change spans them all.
   function risky(run, name) {
-    if (root.revertTarget || root.confirmWaiting) return
+    if (!Rollback.canChange({ revertTarget: root.revertTarget, confirmWaiting: root.confirmWaiting, stuck: root.revertStuck })) {
+      root.pendingRects = null
+      if (root.revertStuck) notify(tr.t("notify.answerFirst"), true)
+      return
+    }
     // A countdown waits for this change to land, then starts over.
     if (countdownTimer.running) { countdownTimer.stop(); root.countdown = 0 }
     if (root.snapshot && !root.snapshotSaving) {
@@ -496,11 +504,20 @@ Panel {
   property bool actionFailed: false
   readonly property bool changeInFlight: actionBusy || snapshotSaving || riskQueued
 
-  function snapshotSaved(ok) {
+  function snapshotSaved(code) {
     root.snapshotSaving = false
     var waiting = root.riskWaiting
     root.riskWaiting = []
-    if (!ok) {
+    var outcome = Rollback.saveOutcome(code)
+    if (outcome === "adopt") {
+      // An earlier change was never confirmed and its known-good layout is
+      // still on disk: that one is the way back, not the current layout.
+      root.snapshot = null
+      root.pendingRects = null
+      pending.read()
+      return
+    }
+    if (outcome !== "run") {
       // Nothing was changed: without the marker there is no safe way back.
       root.snapshot = null
       root.pendingRects = null
@@ -523,6 +540,7 @@ Panel {
   function keepChanges() {
     if (!root.snapshot || root.revertTarget) return
     if (root.changeInFlight) { root.confirmWaiting = "keep"; return }
+    root.revertStuck = false
     countdownTimer.stop()
     root.countdown = 0
     root.snapshot = null
@@ -550,6 +568,7 @@ Panel {
   function revertChanges() {
     if (!root.snapshot || root.revertTarget) return
     if (root.changeInFlight) { root.confirmWaiting = "revert"; return }
+    root.revertStuck = false
     countdownTimer.stop()
     root.countdown = 0
     var back = root.snapshot
@@ -557,8 +576,9 @@ Panel {
     root.vrrChosen = ({})
     if (!Layout.safeFor(back, root.all)) {
       // Monitors were plugged in or out since: the old arrangement doesn't
-      // fit what is connected, and could turn the only screen off.
-      pending.clear()
+      // fit what is connected, and could turn the only screen off. Set aside,
+      // not deleted.
+      pending.discard()
       notify(tr.t("notify.monitorsChanged"), true)
       return
     }
@@ -936,7 +956,8 @@ Panel {
         countdownTimer.stop()
         root.countdown = 0
         root.snapshot = null
-        pending.clear()
+        root.revertStuck = false
+        pending.discard()
         notify(tr.t("notify.monitorsChanged"), false)
       }
     }
@@ -948,21 +969,37 @@ Panel {
     }
     onPersisted: function(ok) {
       if (!root.revertTarget) return
-      root.revertTarget = null
-      if (ok) pending.clear()
+      if (ok) { root.revertTarget = null; pending.clear() }
       else root.revertFailed()
     }
   }
   Pending {
     id: pending
-    onSaved: function(ok) { root.snapshotSaved(ok) }
+    onSaved: function(code) { root.snapshotSaved(code) }
+    onReadDone: function(text, ok) {
+      var found = ok ? Layout.parsePending(text) : null
+      if (found && Layout.safeFor(found, root.all)) {
+        root.snapshot = found
+        root.revertStuck = true
+        root.notify(tr.t("notify.answerFirst"), true)
+      } else {
+        // Unusable for these monitors: set aside so it can't block changes.
+        pending.discard()
+        root.notify(tr.t("notify.markerUnreadable"), true)
+      }
+    }
     // A marker left behind would revert a kept change at the next start.
     onCleared: function(ok) {
       if (!ok) root.notify(tr.t("notify.clearFailed"), true)
     }
   }
 
+  // The known-good layout stays the snapshot and on disk; Keep or Revert is
+  // asked again, and nothing else may change until one is chosen.
   function revertFailed() {
+    var r = Rollback.revertOutcome(root.revertTarget, false)
+    root.snapshot = r.snapshot
+    root.revertStuck = r.stuck
     root.revertTarget = null
     notify(tr.t("notify.revertFailed"), true)
   }
@@ -1385,6 +1422,7 @@ Panel {
 
               Text {
                 id: confirmTime
+                visible: root.countdown > 0
                 textFormat: Text.PlainText
                 text: tr.t("confirm.seconds").arg(Commons.I18n.formatNumber(root.countdown))
                 color: Commons.Color.accent
