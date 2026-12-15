@@ -13,9 +13,10 @@ panel does, plus:
   only the laptop's), Only this (turns the others off).
 - **Profiles.** Save a layout and apply it in one click.
 - **Auto-switch.** A kept layout is remembered for that exact set of monitors
-  and applied at login and when they're connected again. Dock at the desk and
-  the laptop screen goes off; undock and it comes back. Monitors are matched by
-  make, model and serial, so docks renaming ports don't matter. It never runs
+  and applied at login, when they're connected again, after waking from sleep
+  and when the lid opens or closes. Dock at the desk and the laptop screen goes
+  off; undock and it comes back. Monitors are matched by make, model and
+  serial, so docks renaming ports don't matter. It never runs
   while a change waits for Keep, never turns on a laptop screen that is off (the
   lid may be shut), and never applies a layout that leaves no screen on. Turn it
   off with `autoSwitch false`: saved layouts are then neither applied nor saved.
@@ -103,6 +104,10 @@ during the countdown, the current layout stays and you get a notification.
 If a revert fails, the old layout stays in `pending.json` and the panel asks
 Keep or Revert again; no other change can be made until you choose. A new undo
 file is never written over an existing one.
+
+For waking from sleep and the lid, the service listens to logind on the
+system bus with `gdbus monitor`, as Omarchy's own monitor watcher does, and
+runs the same check as when a monitor is plugged in or out.
 
 Remove the plugin only after answering a countdown: once it's gone nothing
 reverts an unanswered change.

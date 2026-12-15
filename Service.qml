@@ -1,16 +1,19 @@
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Io
 import qs.Commons as Commons
 import "components"
 import "lib/Layout.js" as Layout
 import "lib/Rollback.js" as Rollback
+import "lib/Wake.js" as Wake
 
 // Brings back the automatic profile for whatever set of monitors is plugged
 // in: dock at the desk and the laptop screen goes off and the two externals
 // line up; undock and the laptop comes back on its own. It runs when the shell
-// starts and whenever a monitor comes or goes, and does nothing when no
-// profile is saved for exactly these monitors, or when they already match it.
+// starts, whenever a monitor comes or goes, after a wake from sleep and when
+// the lid opens or closes. It does nothing when no profile is saved for
+// exactly these monitors, or when they already match it.
 Item {
   id: root
 
@@ -143,5 +146,46 @@ Item {
       var name = event ? String(event.name) : ""
       if (name === "monitoraddedv2" || name === "monitorremovedv2") root.pending = true
     }
+  }
+
+  // Waking from sleep and the lid opening or closing can change which monitors
+  // are there without Hyprland reporting a hotplug in time, so each runs the
+  // same check, once the monitors have had a moment to come back. logind tells
+  // the system bus about both; this listens the way Omarchy's own
+  // omarchy-hyprland-monitor-watch does, with no polling and no root.
+  function recheck() {
+    root.pending = true
+    wakeSettle.restart()
+  }
+
+  Timer {
+    id: wakeSettle
+    interval: 3000
+    onTriggered: displays.refresh()
+  }
+
+  property int logindFailures: 0
+  Process {
+    id: logind
+    running: true
+    command: ["gdbus", "monitor", "--system", "--dest", "org.freedesktop.login1", "--object-path", "/org/freedesktop/login1"]
+    environment: ({ LC_ALL: "C" })
+    stdout: SplitParser {
+      onRead: function(data) {
+        root.logindFailures = 0
+        if (Wake.logindEvent(data)) root.recheck()
+      }
+    }
+    // Started again if it stops; given up on if it keeps stopping at once.
+    onExited: {
+      var delay = Wake.retryDelay(root.logindFailures)
+      root.logindFailures++
+      if (delay >= 0) { logindRestart.interval = delay; logindRestart.restart() }
+    }
+  }
+
+  Timer {
+    id: logindRestart
+    onTriggered: logind.running = true
   }
 }
