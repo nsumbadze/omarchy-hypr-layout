@@ -2,12 +2,14 @@ import QtQuick
 import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 import qs.Ui
 import qs.Commons
 import qs.Commons as Commons
 import "lib/Model.js" as Model
 import "lib/Layout.js" as Layout
 import "lib/Rollback.js" as Rollback
+import "lib/Workspaces.js" as Workspaces
 import "components"
 
 // hypr-layout: Omarchy's Display panel (omarchy.monitor, MIT) with
@@ -24,6 +26,7 @@ import "components"
 //   - Profiles, and Auto-switch: a kept layout comes back whenever the same
 //     monitors are connected (see Service.qml).
 //   - Identify: each display's number on its screen.
+//   - The workspaces each display holds, on its box in the layout map.
 Panel {
   id: root
   moduleName: "omarchy.monitor"
@@ -1044,6 +1047,27 @@ Panel {
     notify(tr.t("notify.revertFailed"), true)
   }
   Profiles { id: profiles; monitors: live.current }
+
+  // Each display's block of ten workspaces, from the file Omarchy keeps them
+  // in (lib/Workspaces.js), and the workspaces that exist now, by connector.
+  property var workspaceBlocks: ({})
+  FileView {
+    path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/omarchy/monitors/workspaces"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: root.workspaceBlocks = Workspaces.parseBlocks(text())
+    onLoadFailed: root.workspaceBlocks = ({})
+  }
+  readonly property var workspacesHeld: {
+    var list = []
+    var values = Hyprland.workspaces.values
+    for (var i = 0; i < values.length; i++) {
+      var w = values[i]
+      list.push({ id: w.id, monitor: w.monitor ? w.monitor.name : "", active: w.active })
+    }
+    return Workspaces.byMonitor(root.workspaceBlocks, list)
+  }
   Identify { id: identify; order: Layout.spatialOrder(live.current).concat(live.current.filter(function(d) { return !d.enabled }).map(function(d) { return d.name })) }
 
   // Runs whether or not the panel is open: an unanswered change goes back.
@@ -2385,20 +2409,83 @@ Panel {
           }
         }
 
-        Text {
+        // The workspaces this display holds: its own in order, the one it
+        // shows in the accent, then any visiting from an unplugged display's
+        // block, dimmed. As many as fit; the tooltip gives its block.
+        readonly property var held: root.workspacesHeld[modelData.name] || null
+
+        Column {
+          id: screenLabel
           anchors.centerIn: parent
           width: parent.width - Style.space(6)
-          horizontalAlignment: Text.AlignHCenter
-          textFormat: Text.PlainText
-          text: [screenRect.modelData.name].concat(root.mirroredBy[screenRect.modelData.name] || []).join(" + ")
-          color: root.bar.foreground
-          font.family: root.bar.fontFamily
-          font.pixelSize: Style.font.caption
-          font.bold: screenRect.isCurrent
-          elide: Text.ElideRight
+          spacing: Style.space(3)
+
+          Text {
+            id: screenName
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            textFormat: Text.PlainText
+            text: [screenRect.modelData.name].concat(root.mirroredBy[screenRect.modelData.name] || []).join(" + ")
+            color: root.bar.foreground
+            font.family: root.bar.fontFamily
+            font.pixelSize: Style.font.caption
+            font.bold: screenRect.isCurrent
+            elide: Text.ElideRight
+          }
+
+          Row {
+            id: chipRow
+            readonly property real chipWidth: chipMetrics.width + Style.space(6)
+            readonly property real chipHeight: chipMetrics.height + Style.space(2)
+            readonly property int fit: Math.max(0, Math.floor((screenLabel.width + spacing) / (chipWidth + spacing)))
+            readonly property var chips: screenRect.held ? screenRect.held.chips.slice(0, fit) : []
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: Style.space(2)
+            visible: chips.length > 0 && screenName.height + screenLabel.spacing + chipHeight <= screenRect.height - Style.space(4)
+
+            TextMetrics {
+              id: chipMetrics
+              font.family: root.bar.fontFamily
+              font.pixelSize: Style.font.caption
+              font.bold: true
+              text: "00"
+            }
+
+            Repeater {
+              model: chipRow.chips
+
+              Rectangle {
+                id: chip
+                required property var modelData
+                width: chipRow.chipWidth
+                height: chipRow.chipHeight
+                radius: Style.cornerRadius > 0 ? Style.space(2) : 0
+                color: "transparent"
+                border.width: modelData.own ? 1 : 0
+                border.color: modelData.active ? Commons.Color.accent : Qt.darker(root.bar.foreground, 1.6)
+
+                Text {
+                  anchors.centerIn: parent
+                  textFormat: Text.PlainText
+                  text: String(chip.modelData.id)
+                  color: chip.modelData.active ? Commons.Color.accent
+                    : (chip.modelData.own ? root.bar.foreground : Qt.darker(root.bar.foreground, 1.55))
+                  font.family: root.bar.fontFamily
+                  font.pixelSize: Style.font.caption
+                  font.bold: chip.modelData.active
+                }
+              }
+            }
+          }
+        }
+
+        PanelToolTip {
+          visible: screenMouse.containsMouse && !screenMouse.pressed && screenRect.held !== null && screenRect.held.block >= 0
+          text: screenRect.held ? tr.t("workspaces.range").arg(screenRect.held.first).arg(screenRect.held.last) : ""
         }
 
         MouseArea {
+          id: screenMouse
           // A lone display, or a mirrored stack, has nothing to move against.
           readonly property bool canDrag: root.layoutMovable && !root.pendingRects
           anchors.fill: parent

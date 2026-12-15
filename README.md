@@ -21,6 +21,9 @@ panel does, plus:
   lid may be shut), and never applies a layout that leaves no screen on. Turn it
   off with `autoSwitch false`: saved layouts are then neither applied nor saved.
 - **Identify.** Each display's number on its screen.
+- **Workspaces** on each display's box in the layout: the ones it holds now,
+  the one it shows in the accent color. Hover a box for its block of ten
+  (Omarchy gives every monitor its own: 1-10, 11-20, ...).
 
 <p align="center">
   <img src="docs/panel.png" width="300" alt="hypr-layout panel">
@@ -80,6 +83,7 @@ Settings (`omarchy bar set io.github.nsumbadze.hypr-layout <key> <value>`):
 | `~/.local/state/hypr-layout/pending.json` | the layout to go back to while a change waits for Keep; removed once kept or reverted |
 | `~/.local/state/hypr-layout/pending.json.bad` | an undo file that couldn't be used, set aside |
 | Omarchy's monitor settings | written by Omarchy's own commands, as in the built-in panel |
+| `~/.local/state/omarchy/monitors/workspaces` | Omarchy's workspace block for each monitor; only read |
 
 If `profiles.json` isn't valid JSON, hypr-layout leaves it alone and saves no
 profiles until it is fixed. Profiles from the old hypr-layout TUI

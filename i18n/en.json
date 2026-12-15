@@ -27,6 +27,7 @@
   "profile.delete": "Delete",
   "profile.save": "Save current layout",
   "profile.name": "Profile name",
+  "workspaces.range": "Workspaces %1–%2",
   "notify.reverted": "Display change wasn't kept, so it was reverted",
   "notify.recoveryFailed": "Couldn't revert a display change that wasn't kept. It will try again next login.",
   "notify.markerUnreadable": "Couldn't read the saved display layout to revert to. Saved it as pending.json.bad.",
