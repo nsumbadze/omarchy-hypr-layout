@@ -53,7 +53,7 @@ move the shown display in the layout. Added:
 | --- | --- |
 | Enter on the Keep row | the selected choice (Revert is selected first) |
 | i | identify |
-| Right-click a profile | delete it |
+| Right-click a profile, or x on it | delete it, after Cancel or Delete (Esc cancels) |
 
 Commands, for keybindings (`omarchy-shell omarchy.monitor <command>`):
 

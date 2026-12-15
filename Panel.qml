@@ -260,7 +260,7 @@ Panel {
     if (currentDraft) list.push("vrr")
     if (all.length > 1) list.push("presets")
     if (layoutMovable) list.push("layout")
-    list.push("profiles")
+    list.push(deleting !== "" ? "profileDelete" : "profiles")
     return list
   }
 
@@ -274,6 +274,7 @@ Panel {
     if (section === "vrr") return vrrModes.length
     if (section === "presets") return presetModes.length
     if (section === "profiles") return profiles.all.length + 1
+    if (section === "profileDelete") return deleteChoices.length
     if (section === "layout") return 1
     return 0  // sliders: only the sentinel at -1
   }
@@ -285,6 +286,8 @@ Panel {
     if (section === "mirror") return mirrorEnabled ? 1 : 0
     // Revert first: on a broken screen, Enter should be the safe choice.
     if (section === "confirm") return 0
+    // Cancel first, for the same reason.
+    if (section === "profileDelete") return 0
     return 0
   }
 
@@ -319,7 +322,7 @@ Panel {
       var next = Math.max(0, Math.min(segments.length - 1, currentIndex + delta))
       selectDisplay(segments[next].name)
       selectedIndex = next
-    } else if (["scale", "resolution", "refresh", "mirror", "confirm", "vrr", "presets", "profiles"].indexOf(focusSection) !== -1) {
+    } else if (["scale", "resolution", "refresh", "mirror", "confirm", "vrr", "presets", "profiles", "profileDelete"].indexOf(focusSection) !== -1) {
       selectedIndex = Math.max(0, Math.min(sectionCount(focusSection) - 1, selectedIndex + delta))
     }
   }
@@ -337,6 +340,10 @@ Panel {
     if (focusSection === "profiles") {
       if (selectedIndex < profiles.all.length) useProfile(profiles.all[selectedIndex].name)
       else root.naming = true
+      return
+    }
+    if (focusSection === "profileDelete") {
+      answerDelete(selectedIndex === 1)
       return
     }
     if (focusSection === "vrr" && current && selectedIndex >= 0 && selectedIndex < vrrModes.length) {
@@ -455,6 +462,39 @@ Panel {
   property bool revertStuck: false
   readonly property var confirmChoices: ["revert", "keep"]
   property bool naming: false
+
+  // Deleting a profile asks first, on a row like Keep or Revert that takes the
+  // profiles' place: Cancel is picked first, Enter or a click answers, and Esc
+  // cancels. `deleting` is the profile's name while it asks.
+  property string deleting: ""
+  readonly property var deleteChoices: ["cancel", "delete"]
+
+  function askDelete(name) {
+    var p = profiles.byName(name)
+    if (!p || p.legacy) return
+    root.naming = false
+    // The cursor moves first, so the row it lands on is there when it appears.
+    root.focusSection = "profileDelete"
+    root.selectedIndex = 0
+    root.deleting = name
+  }
+
+  function answerDelete(confirmed) {
+    var name = root.deleting
+    if (!name) return
+    var index = 0
+    for (var i = 0; i < profiles.all.length; i++) if (profiles.all[i].name === name) index = i
+    root.focusSection = "profiles"
+    root.selectedIndex = index
+    root.deleting = ""
+    if (confirmed) profiles.remove(name)
+  }
+
+  // x or Delete on a profile.
+  function deleteAtCursor() {
+    if (root.focusSection === "profiles" && root.selectedIndex >= 0 && root.selectedIndex < profiles.all.length)
+      askDelete(profiles.all[root.selectedIndex].name)
+  }
 
   // Changes waiting for the rollback marker to reach the disk.
   property var riskWaiting: []
@@ -1022,6 +1062,7 @@ Panel {
   // the cursor until hover or the first navigation key.
   onOpenedChanged: {
     closeRotateMenu()
+    root.deleting = ""
     if (opened) {
       refresh()
       selectedName = ""
@@ -1241,11 +1282,13 @@ Panel {
         if (root.rotateMenuName !== "") root.applyRotateMenu()
         else if (root.cursorActive) root.activateCursor()
       }
-      // Esc closes the rotate menu first, then the panel.
+      // Esc closes the rotate menu first, then cancels a delete, then the panel.
       onCloseRequested: {
         if (root.rotateMenuName !== "") root.closeRotateMenu()
+        else if (root.deleting !== "") root.answerDelete(false)
         else root.close()
       }
+      onDeleteRequested: if (root.rotateMenuName === "" && root.cursorActive) root.deleteAtCursor()
       onTabRequested: function(direction) { root.switchPanel(direction) }
 
       ScrollView {
@@ -1951,7 +1994,7 @@ Panel {
 
             Grid {
               id: profileGrid
-              visible: !root.naming
+              visible: !root.naming && root.deleting === ""
               width: parent.width
               columns: Math.min(4, profiles.all.length + 1)
               spacing: Style.spacing.xs
@@ -1969,7 +2012,7 @@ Panel {
                   choiceIndex: index
                   tooltipText: modelData.legacy ? tr.t("profile.legacy") : (modelData.auto ? tr.t("profile.auto") : tr.t("profile.deleteHint"))
                   onClicked: root.useProfile(modelData.name)
-                  onRightClicked: if (!modelData.legacy) profiles.remove(modelData.name)
+                  onRightClicked: root.askDelete(modelData.name)
                 }
               }
 
@@ -1980,6 +2023,46 @@ Panel {
                 choiceIndex: profiles.all.length
                 tooltipText: tr.t("profile.save")
                 onClicked: root.naming = true
+              }
+            }
+
+            // Delete <name>? Cancel · Delete
+            Column {
+              visible: root.deleting !== ""
+              width: parent.width
+              spacing: Style.space(6)
+
+              Text {
+                width: parent.width
+                textFormat: Text.PlainText
+                text: tr.t("profile.deleteAsk").arg(root.deleting)
+                color: Commons.Color.accent
+                font.family: root.bar.fontFamily
+                font.pixelSize: Style.font.caption
+                font.bold: true
+                elide: Text.ElideMiddle
+              }
+
+              Grid {
+                id: deleteGrid
+                width: parent.width
+                columns: 2
+                spacing: Style.spacing.xs
+                readonly property real cellWidth: (width - spacing) / 2
+
+                Repeater {
+                  model: root.deleteChoices
+                  ChoicePill {
+                    required property string modelData
+                    required property int index
+                    width: deleteGrid.cellWidth
+                    text: tr.t("profile." + modelData)
+                    active: modelData === "delete"
+                    section: "profileDelete"
+                    choiceIndex: index
+                    onClicked: root.answerDelete(modelData === "delete")
+                  }
+                }
               }
             }
 
