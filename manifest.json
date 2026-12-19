@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.nsumbadze.hypr-layout",
   "name": "hypr-layout",
-  "version": "2.0.0",
+  "version": "2.2.0",
   "author": "nsumbadze",
   "license": "MIT",
   "description": "Drop-in replacement for Omarchy's Display panel that adds VRR, presets, mirroring any display, a keep-or-revert timer, and profiles that switch on dock and undock.",

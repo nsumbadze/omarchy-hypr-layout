@@ -56,7 +56,18 @@ move the shown display in the layout. Added:
 | --- | --- |
 | Enter on the Keep row | the selected choice (Revert is selected first) |
 | i | identify |
+| u on a manual profile | open the profile editor |
 | Right-click a profile, or x on it | delete it, after Cancel or Delete (Esc cancels) |
+
+After changing a display, click **Keep** at the top of the panel before the
+countdown ends. The buttons stay visible while you scroll.
+
+Under **Profiles**, choose **+ Create profile** to start with your current
+layout or **Edit** to open a saved manual profile. Enter a name and select a
+display to adjust its mode, scale, rotation, VRR or mirror settings. **Save**
+updates the profile, including its name. **Cancel** discards your edits.
+Neither changes the desktop. Click **Apply** to try the saved settings and
+**Keep** to retain them. Auto-switch manages automatic profiles.
 
 Commands, for keybindings (`omarchy-shell omarchy.monitor <command>`):
 

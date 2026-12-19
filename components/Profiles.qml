@@ -18,6 +18,8 @@ Item {
   // written over it until it is fixed by hand.
   property bool unreadable: false
   property bool dirMade: false
+  property var pendingList: null
+  signal writeFinished(bool ok)
 
   readonly property string dir: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/hypr-layout"
   readonly property string pluginDir: Qt.resolvedUrl("..").toString().replace(/^file:\/\//, "")
@@ -39,14 +41,12 @@ Item {
     return null
   }
 
-  function save(profile) {
-    root.profiles = Layout.upsertProfile(root.profiles, profile)
-    write()
+  function save(profile, previousName) {
+    write(Layout.upsertProfile(root.profiles, profile, previousName))
   }
 
   function remove(name) {
-    root.profiles = root.profiles.filter(function(p) { return p.name !== name })
-    write()
+    write(root.profiles.filter(function(p) { return p.name !== name }))
   }
 
   function setAuto(name, auto) {
@@ -58,17 +58,32 @@ Item {
     root.save(copy)
   }
 
-  function write() {
-    if (!root.ready || root.unreadable) return
-    if (!root.dirMade) { mkdir.running = true; return }
-    file.setText(Layout.serializeProfiles(root.profiles))
+  function write(list) {
+    if (!root.ready || root.unreadable || root.pendingList !== null) {
+      root.writeFinished(false)
+      return
+    }
+    root.pendingList = list
+    if (root.dirMade) file.setText(Layout.serializeProfiles(list))
+    else mkdir.running = true
+  }
+
+  function finish(ok) {
+    if (root.pendingList === null) return
+    if (ok) root.profiles = root.pendingList
+    root.pendingList = null
+    root.writeFinished(ok)
   }
 
   // The folder is made the first time a profile is saved, not at start.
   Process {
     id: mkdir
     command: ["mkdir", "-p", root.dir]
-    onExited: function(code) { if (code === 0) { root.dirMade = true; root.write() } }
+    onExited: function(code) {
+      if (code !== 0) { root.finish(false); return }
+      root.dirMade = true
+      file.setText(Layout.serializeProfiles(root.pendingList))
+    }
   }
 
   FileView {
@@ -78,6 +93,8 @@ Item {
     watchChanges: true
     atomicWrites: true
     onFileChanged: reload()
+    onSaved: root.finish(true)
+    onSaveFailed: { root.finish(false); reload() }
     onLoaded: {
       var list = Layout.parseProfilesStrict(text())
       root.unreadable = list === null
@@ -85,7 +102,12 @@ Item {
       root.dirMade = true
       root.ready = true
     }
-    onLoadFailed: { root.profiles = []; root.unreadable = false; root.ready = true }
+    onLoadFailed: function(error) {
+      root.profiles = []
+      root.unreadable = error !== FileViewError.FileNotFound
+      root.dirMade = false
+      root.ready = true
+    }
   }
 
 

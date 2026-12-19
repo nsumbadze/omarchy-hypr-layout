@@ -7,7 +7,7 @@ const source = readFileSync(new URL("../lib/Layout.js", import.meta.url), "utf8"
 const L = new Function(source + `
 return { parseMonitors, logicalSize, arrange, preset, snap, nudge, problems, toLua, toConf, changes,
   changeCount, scalesFor, toProfile, applyProfile, autoProfileFor, parseLegacyProfile, parseProfiles,
-  upsertProfile, persistArgs, signature, vrrLua, matchingProfile, serializePending, parsePending, safeFor, isInternal, keepInternalOff, parseProfilesStrict, autoName }`)()
+  profileDrafts, editDisplay, upsertProfile, persistArgs, signature, vrrLua, matchingProfile, serializePending, parsePending, safeFor, isInternal, keepInternalOff, parseProfilesStrict, autoName }`)()
 
 const hyprctl = JSON.stringify([
   { name: "eDP-1", description: "BOE 0x0BCA", width: 2880, height: 1800, refreshRate: 120.0, x: 0, y: 0, scale: 2,
@@ -242,4 +242,33 @@ test("a profiles file that doesn't parse is never treated as empty", () => {
   const cur = L.parseMonitors(hyprctl)
   assert.match(L.autoName(cur), /^Auto /)
   assert.notEqual(L.autoName(cur), L.autoName(cur.slice(1)))
+})
+
+test("profile editing keeps disconnected outputs and leaves the original untouched", () => {
+  const live = L.parseMonitors(hyprctl)
+  const saved = L.toProfile("Desk", live, false)
+  const drafts = L.profileDrafts(saved, [live[1]])
+  const edited = L.editDisplay(drafts, 1, "mode", "1920x1080@60")
+  assert.equal(edited[1].height, 1080)
+  assert.equal(saved.monitors[1].height, 1440)
+  assert.equal(live[1].height, 1440)
+  assert.equal(drafts[1].height, 1440)
+  assert.equal(edited[0].modes.length, 1)
+  assert.equal(edited[2].enabled, false)
+  const other = L.toProfile("Other", live, false)
+  const renamed = L.toProfile("Home", edited, false)
+  assert.deepEqual(L.upsertProfile([saved, other], renamed, "Desk"), [renamed, other])
+})
+
+test("profile edits repair spacing and catch invalid output choices", () => {
+  const drafts = L.parseMonitors(hyprctl)
+  const scaled = L.editDisplay(drafts, 0, "scale", "1")
+  assert.equal(scaled[1].x, 2880)
+  assert.deepEqual(L.problems(scaled), [])
+  const mirror = L.editDisplay(scaled, 1, "output", "mirror:eDP-1")
+  const restored = L.profileDrafts(L.toProfile("Mirror", mirror, false), [])
+  assert.equal(restored[1].mirror, "eDP-1")
+  const off = L.editDisplay(restored, 0, "output", "off")
+  assert.ok(L.problems(off).includes("problem.noneOn"))
+  assert.ok(L.problems(off).includes("problem.mirrorSource"))
 })
