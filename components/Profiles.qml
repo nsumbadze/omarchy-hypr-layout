@@ -41,8 +41,8 @@ Item {
     return null
   }
 
-  function save(profile) {
-    write(Layout.upsertProfile(root.profiles, profile))
+  function save(profile, previousName) {
+    write(Layout.upsertProfile(root.profiles, profile, previousName))
   }
 
   function remove(name) {
