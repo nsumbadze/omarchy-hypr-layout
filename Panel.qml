@@ -1461,6 +1461,9 @@ Panel {
         anchors.topMargin: root.confirming ? confirmation.implicitHeight : 0
         clip: true
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+        readonly property real gutter: effectiveScrollBarWidth > 0 ? effectiveScrollBarWidth + Style.spacing.sm : 0
+        leftPadding: mirrored ? gutter : 0
+        rightPadding: mirrored ? 0 : gutter
         ScrollBar.vertical.policy: panelColumn.implicitHeight > height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
         Binding {
           target: scrollArea.contentItem

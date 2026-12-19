@@ -47,6 +47,9 @@ Item {
     anchors.bottomMargin: footer.height + Style.spacing.md
     clip: true
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+    readonly property real gutter: effectiveScrollBarWidth > 0 ? effectiveScrollBarWidth + Style.spacing.sm : 0
+    leftPadding: mirrored ? gutter : 0
+    rightPadding: mirrored ? 0 : gutter
 
     Column {
       id: form
