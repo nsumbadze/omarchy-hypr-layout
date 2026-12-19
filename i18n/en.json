@@ -38,5 +38,12 @@
   "notify.monitorsChanged": "Monitors were plugged in or out, so the change can't be reverted. Kept the current layout.",
   "notify.changeFailed": "The display change failed, so it was reverted",
   "notify.profileApplied": "Applied profile %1",
-  "notify.answerFirst": "An earlier display change wasn't confirmed. Choose Keep or Revert in the display panel first."
+  "notify.answerFirst": "An earlier display change wasn't confirmed. Choose Keep or Revert in the display panel first.",
+  "profile.update": "Update",
+  "profile.create": "Save",
+  "profile.replace": "Replace this profile with the current layout?",
+  "profile.saved": "Saved profile “%1”",
+  "profile.failed": "Could not save profiles. Check ~/.config/hypr-layout/profiles.json and its permissions.",
+  "profile.wait": "Keep or revert display changes before saving a profile.",
+  "profile.duplicate": "Name already in use. Choose Update beside the existing profile or enter a new name."
 }

@@ -342,7 +342,7 @@ Panel {
     }
     if (focusSection === "profiles") {
       if (selectedIndex < profiles.all.length) useProfile(profiles.all[selectedIndex].name)
-      else root.naming = true
+      else root.editProfile("")
       return
     }
     if (focusSection === "profileDelete") {
@@ -686,10 +686,49 @@ Panel {
     try { evalRisky(Layout.toLua(target)) } catch (e) {}
   }
 
+  property string editingName: ""
+  property string savingName: ""
+
+  function editProfile(name) {
+    if (root.snapshot || root.changeInFlight || root.revertTarget || root.keepWanted) {
+      notify(tr.t("profile.wait"), false)
+      return
+    }
+    root.editingName = name
+    root.naming = true
+  }
+
   function saveProfile(name) {
-    var clean = String(name || "").trim().slice(0, 48)
-    root.naming = false
-    if (clean) profiles.save(Layout.toProfile(clean, root.all, false))
+    var clean = name.trim()
+    if (!clean || root.savingName || !root.naming) return
+    if (root.snapshot || root.changeInFlight || root.revertTarget || root.keepWanted) {
+      notify(tr.t("profile.wait"), false)
+      return
+    }
+    if (!root.editingName && profiles.byName(clean)) {
+      notify(tr.t("profile.duplicate"), false)
+      return
+    }
+    root.savingName = clean
+    profileReader.running = true
+  }
+
+  // Capture the compositor's current layout even if the panel poll is stale.
+  Process {
+    id: profileReader
+    command: ["hyprctl", "monitors", "all", "-j"]
+    stdout: StdioCollector { id: profileData; waitForEnd: true }
+    onExited: function(code) {
+      var drafts = Layout.parseMonitors(profileData.text)
+      var existing = profiles.byName(root.savingName)
+      if (code !== 0 || !Layout.placed(drafts).length || root.snapshot || root.changeInFlight ||
+          (root.editingName ? !existing || existing.auto : !!existing)) {
+        root.savingName = ""
+        notify(tr.t("profile.failed"), true)
+        return
+      }
+      profiles.save(Layout.toProfile(root.savingName, drafts, false))
+    }
   }
 
   function toggleAutoSwitch() {
@@ -1049,7 +1088,18 @@ Panel {
     root.revertTarget = null
     notify(tr.t("notify.revertFailed"), true)
   }
-  Profiles { id: profiles; monitors: live.current }
+  Profiles {
+    id: profiles
+    monitors: live.current
+    onWriteFinished: function(ok) {
+      if (!ok) notify(tr.t("profile.failed"), true)
+      else if (root.savingName) {
+        notify(tr.t("profile.saved").arg(root.savingName), false)
+        root.naming = false
+      }
+      root.savingName = ""
+    }
+  }
 
   // Each display's block of ten workspaces, from the file Omarchy keeps them
   // in (lib/Workspaces.js), and the workspaces that exist now, by connector.
@@ -1090,6 +1140,7 @@ Panel {
   onOpenedChanged: {
     closeRotateMenu()
     root.deleting = ""
+    root.naming = false
     if (opened) {
       refresh()
       selectedName = ""
@@ -1291,8 +1342,13 @@ Panel {
       onReorderSidewaysRequested: function(dx) { root.placeShown(dx < 0 ? "left" : "right") }
       onTextKey: function(t) {
         if ((t === "r" || t === "R") && root.rotateMenuName === "") root.openRotateMenuForShown()
+        else if ((t === "u" || t === "U") && root.focusSection === "profiles" && root.rotateMenuName === "") {
+          var p = profiles.all[root.selectedIndex]
+          if (p && !p.auto) root.editProfile(p.name)
+        }
         else if ((t === "i" || t === "I") && root.rotateMenuName === "") identify.show()
       }
+      blocked: nameField.activeFocus
       implicitHeight: panelColumn.implicitHeight + scrollArea.anchors.topMargin
       anchors.fill: parent
       onMoveRequested: function(dx, dy) {
@@ -1391,6 +1447,7 @@ Panel {
 
         Column {
           id: panelColumn
+          onImplicitHeightChanged: if (root.naming) Qt.callLater(editor.reveal)
           width: scrollArea.availableWidth
           spacing: Style.space(14)
 
@@ -2015,37 +2072,45 @@ Panel {
               }
             }
 
-            Grid {
-              id: profileGrid
+            Column {
               visible: !root.naming && root.deleting === ""
               width: parent.width
-              columns: Math.min(4, profiles.all.length + 1)
               spacing: Style.spacing.xs
-              readonly property real cellWidth: (width - spacing * (columns - 1)) / columns
 
               Repeater {
                 model: profiles.all
-                ChoicePill {
+                Row {
+                  id: profileRow
                   required property var modelData
                   required property int index
-                  width: profileGrid.cellWidth
-                  text: modelData.name
-                  active: root.activeProfile !== null && root.activeProfile.name === modelData.name
-                  section: "profiles"
-                  choiceIndex: index
-                  tooltipText: modelData.legacy ? tr.t("profile.legacy") : (modelData.auto ? tr.t("profile.auto") : tr.t("profile.deleteHint"))
-                  onClicked: root.useProfile(modelData.name)
-                  onRightClicked: root.askDelete(modelData.name)
+                  width: parent.width
+                  spacing: Style.spacing.xs
+
+                  ChoicePill {
+                    width: parent.width - (updateButton.visible ? updateButton.width + parent.spacing : 0)
+                    text: profileRow.modelData.name
+                    active: root.activeProfile !== null && root.activeProfile.name === text
+                    section: "profiles"
+                    choiceIndex: profileRow.index
+                    tooltipText: profileRow.modelData.legacy ? tr.t("profile.legacy") : (profileRow.modelData.auto ? tr.t("profile.auto") : tr.t("profile.deleteHint"))
+                    onClicked: root.useProfile(profileRow.modelData.name)
+                    onRightClicked: root.askDelete(profileRow.modelData.name)
+                  }
+                  ChoicePill {
+                    id: updateButton
+                    visible: !profileRow.modelData.auto
+                    text: tr.t("profile.update")
+                    onClicked: root.editProfile(profileRow.modelData.name)
+                  }
                 }
               }
 
               ChoicePill {
-                width: profileGrid.cellWidth
-                text: "+"
+                width: parent.width
+                text: tr.t("profile.save")
                 section: "profiles"
                 choiceIndex: profiles.all.length
-                tooltipText: tr.t("profile.save")
-                onClicked: root.naming = true
+                onClicked: root.editProfile("")
               }
             }
 
@@ -2089,15 +2154,58 @@ Panel {
               }
             }
 
-            TextField {
-              id: nameField
+            Column {
+              id: editor
               visible: root.naming
               width: parent.width
-              placeholderText: tr.t("profile.name")
-              maximumLength: 48
-              onVisibleChanged: if (visible) { text = ""; forceActiveFocus() }
-              onAccepted: root.saveProfile(text)
-              Keys.onEscapePressed: root.naming = false
+              spacing: Style.spacing.xs
+              enabled: !root.savingName
+              function reveal() {
+                if (visible) root.ensureCursorVisible(editor)
+              }
+              onVisibleChanged: {
+                if (visible) {
+                  nameField.text = root.editingName
+                  nameField.forceActiveFocus()
+                  Qt.callLater(editor.reveal)
+                } else if (root.opened) keyCatcher.forceActiveFocus()
+              }
+
+              Text {
+                width: parent.width
+                textFormat: Text.PlainText
+                text: root.editingName ? tr.t("profile.replace") : tr.t("profile.save")
+                color: root.bar.foreground
+                font.family: root.bar.fontFamily
+                font.pixelSize: Style.font.caption
+                wrapMode: Text.Wrap
+              }
+              TextField {
+                id: nameField
+                width: parent.width
+                readOnly: !!root.editingName
+                placeholderText: tr.t("profile.name")
+                maximumLength: 48
+                onAccepted: root.saveProfile(text)
+                Keys.onEscapePressed: root.naming = false
+              }
+              Row {
+                width: parent.width
+                spacing: Style.spacing.xs
+                ChoicePill {
+                  width: (parent.width - parent.spacing) / 2
+                  text: tr.t("profile.cancel")
+                  onClicked: root.naming = false
+                }
+                ChoicePill {
+                  width: (parent.width - parent.spacing) / 2
+                  enabled: nameField.text.trim().length > 0
+                  opacity: enabled ? 1 : 0.5
+                  active: enabled
+                  text: root.editingName ? tr.t("profile.update") : tr.t("profile.create")
+                  onClicked: root.saveProfile(nameField.text)
+                }
+              }
             }
           }
         }
@@ -2174,7 +2282,7 @@ Panel {
 
     hasCursor: root.cursorActive && root.focusSection === section && root.selectedIndex === choiceIndex
     onHasCursorChanged: if (hasCursor && section !== "confirm") root.ensureCursorVisible(choice)
-    onHovered: function(isHovered) { if (isHovered) root.pointAt(choice.section, choice.choiceIndex) }
+    onHovered: function(isHovered) { if (isHovered && choice.section) root.pointAt(choice.section, choice.choiceIndex) }
   }
 
   // Extend · Stack · Mirror · Only this, beside the layout header. Plain text
