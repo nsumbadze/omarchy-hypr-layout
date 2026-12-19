@@ -59,5 +59,7 @@
   "problem.gap": "Choose Extend or Stack to bring the displays together.",
   "problem.mirrorSource": "Choose an enabled display to mirror.",
   "profile.noChanges": "No changes needed for the connected displays.",
-  "profile.invalid": "This profile cannot be applied to the connected displays."
+  "profile.invalid": "This profile cannot be applied to the connected displays.",
+  "profile.active": "● Active",
+  "profile.automatic": "Auto"
 }

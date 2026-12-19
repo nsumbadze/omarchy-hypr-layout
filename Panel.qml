@@ -2057,7 +2057,7 @@ Panel {
 
             Item {
               width: parent.width
-              implicitHeight: Math.max(profilesHeader.implicitHeight, autoLink.implicitHeight)
+              implicitHeight: Math.max(profilesHeader.implicitHeight, autoLink.implicitHeight, createProfile.implicitHeight)
 
               PanelSectionHeader {
                 id: profilesHeader
@@ -2068,28 +2068,48 @@ Panel {
                 anchors.verticalCenter: parent.verticalCenter
               }
 
-              // Plain text like Mirror · Extend: accent while on.
-              Text {
-                id: autoLink
-                textFormat: Text.PlainText
-                text: tr.t("autoSwitch")
-                color: root.autoSwitch ? Commons.Color.accent : (autoMouse.containsMouse ? root.bar.foreground : Qt.darker(root.bar.foreground, 1.55))
-                font.family: root.bar.fontFamily
-                font.pixelSize: Style.font.caption
-                font.bold: root.autoSwitch || autoMouse.containsMouse
-                anchors.right: parent.right
-                anchors.rightMargin: Style.space(6)
+              ChoicePill {
+                id: createProfile
+                visible: root.deleting === ""
+                anchors.left: profilesHeader.right
+                anchors.leftMargin: Style.space(12)
                 anchors.verticalCenter: parent.verticalCenter
+                horizontalPadding: Style.space(8)
+                text: tr.t("profile.save")
+                foreground: Commons.Color.accent
+                section: "profiles"
+                choiceIndex: profiles.all.length
+                onClicked: root.editProfile("")
+              }
 
+              Item {
+                id: autoLink
+                implicitWidth: switchContent.implicitWidth
+                implicitHeight: switchContent.implicitHeight
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                Row {
+                  id: switchContent
+                  spacing: Style.spacing.md
+                  Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: tr.t("autoSwitch")
+                    color: root.bar.foreground
+                    font.family: root.bar.fontFamily
+                    font.pixelSize: Style.font.caption
+                  }
+                  ToggleSwitch {
+                    checked: root.autoSwitch
+                    interactive: false
+                  }
+                }
                 MouseArea {
                   id: autoMouse
                   anchors.fill: parent
-                  anchors.margins: -Style.space(4)
                   hoverEnabled: true
                   cursorShape: Qt.PointingHandCursor
                   onClicked: root.toggleAutoSwitch()
                 }
-
                 PanelToolTip {
                   visible: autoMouse.containsMouse
                   text: tr.t("autoSwitchHint")
@@ -2100,67 +2120,125 @@ Panel {
             Column {
               visible: root.deleting === ""
               width: parent.width
-              spacing: Style.spacing.xs
+              spacing: Style.space(8)
 
               Repeater {
                 model: profiles.all
-                Row {
+                Rectangle {
                   id: profileRow
                   required property var modelData
                   required property int index
+                  readonly property bool current: root.activeProfile !== null && root.activeProfile.name === modelData.name
+                  readonly property var outputs: modelData.monitors.filter(function(d) { return d.enabled !== false })
+                  readonly property real inset: Style.space(10)
                   width: parent.width
-                  spacing: Style.spacing.xs
+                  height: profileContent.implicitHeight + inset * 2
+                  radius: Style.cornerRadius
+                  color: Util.alpha(current ? Commons.Color.accent : root.bar.foreground, 0.065)
 
-                  Text {
-                    width: parent.width - applyButton.width - parent.spacing
-                      - (editButton.visible ? editButton.width + parent.spacing : 0)
-                      - (deleteButton.visible ? deleteButton.width + parent.spacing : 0)
-                    height: applyButton.height
-                    text: profileRow.modelData.name
-                    textFormat: Text.PlainText
-                    elide: Text.ElideMiddle
-                    font.family: root.bar.fontFamily
-                    font.pixelSize: Style.font.caption
-                    verticalAlignment: Text.AlignVCenter
-                    color: applyButton.active ? Commons.Color.accent : root.bar.foreground
-                    MouseArea {
-                      anchors.fill: parent
-                      acceptedButtons: Qt.LeftButton | Qt.RightButton
-                      cursorShape: Qt.PointingHandCursor
-                      onClicked: mouse => mouse.button === Qt.RightButton ? root.askDelete(profileRow.modelData.name) : root.useProfile(profileRow.modelData.name)
+                  Column {
+                    id: profileContent
+                    x: profileRow.inset
+                    y: profileRow.inset
+                    width: parent.width - 2 * profileRow.inset
+                    spacing: Style.space(9)
+
+                    Item {
+                      width: parent.width
+                      implicitHeight: profileInfo.implicitHeight
+
+                      Text {
+                        id: profileIcon
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: profileRow.outputs.length > 1 ? "󰍺" : "󰍹"
+                        color: profileRow.current ? Commons.Color.accent : root.bar.foreground
+                        font.family: root.bar.fontFamily
+                        font.pixelSize: Style.space(22)
+                      }
+                      Column {
+                        id: profileInfo
+                        anchors.left: profileIcon.right
+                        anchors.leftMargin: Style.space(10)
+                        anchors.right: parent.right
+                        spacing: Style.spacing.xs
+                        Item {
+                          width: parent.width
+                          implicitHeight: profileTitle.implicitHeight
+                          Text {
+                            id: profileTitle
+                            width: parent.width - statusLabel.width - Style.spacing.md
+                            text: profileRow.modelData.name
+                            textFormat: Text.PlainText
+                            elide: Text.ElideMiddle
+                            font.family: root.bar.fontFamily
+                            font.pixelSize: Style.font.body
+                            font.bold: true
+                            color: root.bar.foreground
+                          }
+                          Text {
+                            id: statusLabel
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: profileRow.current ? tr.t("profile.active") : profileRow.modelData.auto ? tr.t("profile.automatic") : ""
+                            color: Commons.Color.accent
+                            font.family: root.bar.fontFamily
+                            font.pixelSize: Style.font.caption
+                          }
+                        }
+                        Text {
+                          width: parent.width
+                          text: profileRow.outputs.map(function(d) {
+                            return d.width + "×" + d.height + " · " + Math.round(d.refresh) + " Hz · " + Math.round(d.scale * 100) + "%"
+                          }).join("   /   ")
+                          color: Util.alpha(root.bar.foreground, 0.76)
+                          font.family: root.bar.fontFamily
+                          font.pixelSize: Style.font.caption
+                          wrapMode: Text.WordWrap
+                          textFormat: Text.PlainText
+                        }
+                      }
+                      MouseArea {
+                        anchors.fill: parent
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: mouse => mouse.button === Qt.RightButton ? root.askDelete(profileRow.modelData.name) : root.useProfile(profileRow.modelData.name)
+                      }
+                    }
+
+                    Row {
+                      id: actions
+                      width: parent.width
+                      spacing: Style.spacing.md
+                      readonly property int count: 1 + Number(editButton.visible) + Number(deleteButton.visible)
+                      readonly property real cell: (width - spacing * (count - 1)) / count
+                      ChoicePill {
+                        width: actions.cell
+                        text: tr.t("profile.apply")
+                        active: profileRow.current
+                        section: "profiles"
+                        choiceIndex: profileRow.index
+                        tooltipText: profileRow.modelData.name
+                        onClicked: root.useProfile(profileRow.modelData.name)
+                        onRightClicked: root.askDelete(profileRow.modelData.name)
+                      }
+                      ChoicePill {
+                        id: editButton
+                        width: actions.cell
+                        visible: !profileRow.modelData.auto && !profileRow.modelData.legacy
+                        text: tr.t("profile.edit")
+                        onClicked: root.editProfile(profileRow.modelData.name)
+                      }
+                      ChoicePill {
+                        id: deleteButton
+                        width: actions.cell
+                        visible: !profileRow.modelData.legacy
+                        text: tr.t("profile.delete")
+                        onClicked: root.askDelete(profileRow.modelData.name)
+                      }
                     }
                   }
-                  ChoicePill {
-                    id: applyButton
-                    text: tr.t("profile.apply")
-                    active: root.activeProfile !== null && root.activeProfile.name === profileRow.modelData.name
-                    section: "profiles"
-                    choiceIndex: profileRow.index
-                    tooltipText: profileRow.modelData.name
-                    onClicked: root.useProfile(profileRow.modelData.name)
-                    onRightClicked: root.askDelete(profileRow.modelData.name)
-                  }
-                  ChoicePill {
-                    id: editButton
-                    visible: !profileRow.modelData.auto && !profileRow.modelData.legacy
-                    text: tr.t("profile.edit")
-                    onClicked: root.editProfile(profileRow.modelData.name)
-                  }
-                  ChoicePill {
-                    id: deleteButton
-                    visible: !profileRow.modelData.legacy
-                    text: tr.t("profile.delete")
-                    onClicked: root.askDelete(profileRow.modelData.name)
-                  }
                 }
-              }
-
-              ChoicePill {
-                width: parent.width
-                text: tr.t("profile.save")
-                section: "profiles"
-                choiceIndex: profiles.all.length
-                onClicked: root.editProfile("")
               }
             }
 
