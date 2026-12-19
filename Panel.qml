@@ -576,6 +576,9 @@ Panel {
     if (!root.snapshot) return
     root.countdown = root.confirmSeconds
     countdownTimer.restart()
+    if (!root.opened) root.open()
+    root.focusSection = "confirm"
+    root.selectedIndex = 0
   }
 
   // Nothing to keep unless a change is waiting; one still landing is kept
@@ -1290,7 +1293,7 @@ Panel {
         if ((t === "r" || t === "R") && root.rotateMenuName === "") root.openRotateMenuForShown()
         else if ((t === "i" || t === "I") && root.rotateMenuName === "") identify.show()
       }
-      implicitHeight: panelColumn.implicitHeight
+      implicitHeight: panelColumn.implicitHeight + scrollArea.anchors.topMargin
       anchors.fill: parent
       onMoveRequested: function(dx, dy) {
         // An open rotate menu takes j/k.
@@ -1315,9 +1318,68 @@ Panel {
       onDeleteRequested: if (root.rotateMenuName === "" && root.cursorActive) root.deleteAtCursor()
       onTabRequested: function(direction) { root.switchPanel(direction) }
 
+      Column {
+        id: confirmation
+        visible: root.confirming
+        width: parent.width
+        spacing: Style.space(6) + panelColumn.sliderInset
+        bottomPadding: Style.space(14)
+
+        Item {
+          width: parent.width
+          implicitHeight: Math.max(confirmHeader.implicitHeight, confirmTime.implicitHeight)
+
+          PanelSectionHeader {
+            id: confirmHeader
+            text: tr.t("confirm.title")
+            foreground: Commons.Color.accent
+            fontFamily: root.bar.fontFamily
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+          }
+
+          Text {
+            id: confirmTime
+            visible: root.countdown > 0
+            textFormat: Text.PlainText
+            text: tr.t("confirm.seconds").arg(Commons.I18n.formatNumber(root.countdown))
+            color: Commons.Color.accent
+            font.family: root.bar.fontFamily
+            font.pixelSize: Style.font.caption
+            font.bold: true
+            anchors.right: parent.right
+            anchors.rightMargin: Style.space(6)
+            anchors.verticalCenter: parent.verticalCenter
+          }
+        }
+
+        Grid {
+          id: confirmGrid
+          width: parent.width
+          columns: 2
+          spacing: Style.spacing.xs
+          readonly property real cellWidth: (width - spacing) / 2
+
+          Repeater {
+            model: root.confirmChoices
+            ChoicePill {
+              required property string modelData
+              required property int index
+              width: confirmGrid.cellWidth
+              text: tr.t("confirm." + modelData)
+              active: modelData === "keep"
+              section: "confirm"
+              choiceIndex: index
+              onClicked: modelData === "keep" ? root.keepChanges() : root.revertChanges()
+            }
+          }
+        }
+      }
+
       ScrollView {
         id: scrollArea
         anchors.fill: parent
+        anchors.topMargin: root.confirming ? confirmation.implicitHeight : 0
         clip: true
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
         ScrollBar.vertical.policy: panelColumn.implicitHeight > height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
@@ -1457,69 +1519,6 @@ Panel {
                 PanelToolTip {
                   visible: identifyMouse.containsMouse
                   text: tr.t("identify")
-                }
-              }
-            }
-          }
-
-          // ---------- Keep or revert ----------
-          PanelSeparator {
-            visible: root.confirming
-            foreground: root.bar.foreground
-          }
-
-          Column {
-            visible: root.confirming
-            width: parent.width
-            spacing: Style.space(6) + panelColumn.sliderInset
-            bottomPadding: panelColumn.sliderInset
-
-            Item {
-              width: parent.width
-              implicitHeight: Math.max(confirmHeader.implicitHeight, confirmTime.implicitHeight)
-
-              PanelSectionHeader {
-                id: confirmHeader
-                text: tr.t("confirm.title")
-                foreground: Commons.Color.accent
-                fontFamily: root.bar.fontFamily
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-              }
-
-              Text {
-                id: confirmTime
-                visible: root.countdown > 0
-                textFormat: Text.PlainText
-                text: tr.t("confirm.seconds").arg(Commons.I18n.formatNumber(root.countdown))
-                color: Commons.Color.accent
-                font.family: root.bar.fontFamily
-                font.pixelSize: Style.font.caption
-                font.bold: true
-                anchors.right: parent.right
-                anchors.rightMargin: Style.space(6)
-                anchors.verticalCenter: parent.verticalCenter
-              }
-            }
-
-            Grid {
-              id: confirmGrid
-              width: parent.width
-              columns: 2
-              spacing: Style.spacing.xs
-              readonly property real cellWidth: (width - spacing) / 2
-
-              Repeater {
-                model: root.confirmChoices
-                ChoicePill {
-                  required property string modelData
-                  required property int index
-                  width: confirmGrid.cellWidth
-                  text: tr.t("confirm." + modelData)
-                  active: modelData === "keep"
-                  section: "confirm"
-                  choiceIndex: index
-                  onClicked: modelData === "keep" ? root.keepChanges() : root.revertChanges()
                 }
               }
             }
@@ -2174,7 +2173,7 @@ Panel {
     bordered: true
 
     hasCursor: root.cursorActive && root.focusSection === section && root.selectedIndex === choiceIndex
-    onHasCursorChanged: if (hasCursor) root.ensureCursorVisible(choice)
+    onHasCursorChanged: if (hasCursor && section !== "confirm") root.ensureCursorVisible(choice)
     onHovered: function(isHovered) { if (isHovered) root.pointAt(choice.section, choice.choiceIndex) }
   }
 

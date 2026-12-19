@@ -58,6 +58,9 @@ move the shown display in the layout. Added:
 | i | identify |
 | Right-click a profile, or x on it | delete it, after Cancel or Delete (Esc cancels) |
 
+After changing a display, click **Keep** at the top of the panel before the
+countdown ends. The buttons stay visible while you scroll.
+
 Commands, for keybindings (`omarchy-shell omarchy.monitor <command>`):
 
 | Command | |
